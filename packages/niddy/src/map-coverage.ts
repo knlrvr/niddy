@@ -18,12 +18,15 @@ export type FileSets = { executed: Set<string>; evaluated: Set<string>; unmapped
 
 export class CoverageMapper {
   private cache = new Map<string, LoadedScript>();
+  private distDir: string;
+  private projectRoot: string;
+  private sourcePrefix: string;
 
-  constructor(
-    private distDir: string,
-    private projectRoot: string,
-    private sourcePrefix = 'src/',
-  ) {}
+  constructor(distDir: string, projectRoot: string, sourcePrefix = 'src/') {
+    this.distDir = distDir;
+    this.projectRoot = projectRoot;
+    this.sourcePrefix = sourcePrefix;
+  }
 
   newFileSets(): FileSets {
     return { executed: new Set(), evaluated: new Set(), unmappedScripts: new Set() };

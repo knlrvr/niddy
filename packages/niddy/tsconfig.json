@@ -1,0 +1,20 @@
+{
+  // niddy's TypeScript runs directly through Node's type stripping, with no build step.
+  // Node strips types but compiles nothing, so only erasable syntax is allowed: no enums,
+  // namespaces or parameter properties. tsc only checks types here (npm run typecheck).
+  // Relative imports name their .ts file, so a publish build can turn them into .js with
+  // rewriteRelativeImportExtensions.
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["src", "test"]
+}
