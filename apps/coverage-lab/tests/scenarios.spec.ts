@@ -1,0 +1,76 @@
+// Ten tests, each moving through the app a different way. The assertions only check the UI;
+// the real check is scripts/check.mjs, which compares each test's recorded files with
+// tests/expected.json.
+
+import { test, expect } from 'niddy/playwright';
+
+test('home only', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#welcome')).toBeVisible();
+});
+
+test('full-page navigation: home to products', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#welcome')).toBeVisible();
+  await page.click('#nav-products');
+  await expect(page.locator('#product-list li')).toHaveCount(3);
+});
+
+test('three hops: home, products, checkout', async ({ page }) => {
+  await page.goto('/');
+  await page.click('#nav-products');
+  await expect(page.locator('#product-list li')).toHaveCount(3);
+  await page.click('#nav-checkout');
+  await expect(page.locator('#tax')).toHaveText('$6.86');
+});
+
+test('client-side route with lazy import: cart', async ({ page }) => {
+  await page.goto('/');
+  await page.click('#link-cart');
+  await expect(page.locator('#cart-total')).toHaveText('Cart total: $36.74');
+});
+
+test('client-side route: about, cart never loads', async ({ page }) => {
+  await page.goto('/');
+  await page.click('#link-about');
+  await expect(page.locator('#about-text')).toBeVisible();
+});
+
+test('popup window that closes itself', async ({ page }) => {
+  await page.goto('/');
+  const popupPromise = page.waitForEvent('popup');
+  await page.click('#help');
+  const popup = await popupPromise;
+  await expect(popup.locator('#help-text')).toBeVisible();
+  const closed = popup.waitForEvent('close');
+  await popup.click('#done');
+  await closed;
+});
+
+test('same-origin iframe', async ({ page }) => {
+  await page.goto('/products.html');
+  await expect(page.frameLocator('iframe').locator('#reel-of-week')).toBeVisible();
+});
+
+test('dedicated web worker: checkout tax', async ({ page }) => {
+  await page.goto('/checkout.html');
+  await expect(page.locator('#tax')).toHaveText('$6.86');
+});
+
+test('reload after running a function', async ({ page }) => {
+  await page.goto('/');
+  await page.click('#promo');
+  await expect(page.locator('#promo-out')).toHaveText('Promo applied: 90.00');
+  await page.reload();
+  await expect(page.locator('#welcome')).toBeVisible();
+});
+
+test('back navigation', async ({ page }) => {
+  await page.goto('/');
+  await page.click('#promo');
+  await expect(page.locator('#promo-out')).toHaveText('Promo applied: 90.00');
+  await page.click('#nav-products');
+  await expect(page.locator('#product-list li')).toHaveCount(3);
+  await page.goBack();
+  await expect(page.locator('#welcome')).toBeVisible();
+});

@@ -10,6 +10,7 @@
   ],
   "scripts": {
     "demo": "npm run demo -w apps/site",
-    "test": "npm test -w apps/site"
+    "test": "npm test -w apps/site",
+    "lab": "npm test -w apps/coverage-lab"
   }
 }

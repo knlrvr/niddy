@@ -1,0 +1,16 @@
+{
+  "name": "@niddy/coverage-lab",
+  "private": true,
+  "type": "module",
+  "description": "Ten navigation scenarios with known answers. Proves niddy's recorder catches every file each test ran.",
+  "scripts": {
+    "build": "vite build",
+    "test": "vite build && playwright test && node scripts/check.mjs",
+    "prove": "vite build && rm -rf .niddy && (NIDDY_MODE=naive playwright test; NIDDY_RUN=keep-render-document NIDDY_KEEP_RENDER_DOCUMENT=1 playwright test; playwright test; true) && node scripts/check.mjs --compare"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "niddy": "*",
+    "vite": "^8.4.4"
+  }
+}

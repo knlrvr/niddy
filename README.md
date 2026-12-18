@@ -4,7 +4,7 @@ Run the Playwright tests your change touched, and prove you skipped the rest saf
 
 niddy records which source files each Playwright test actually runs in the browser. From that map it will pick the tests a pull request can affect, run everything when it can't be sure, and keep auditing the tests it skipped so every miss is published.
 
-**Status: prototype.** Per-test coverage recording works. Selection and the audit are next. niddy isn't on npm yet.
+**Status: prototype.** Per-test coverage recording works and is checked against ground truth. Selection and the audit are next. niddy isn't on npm yet.
 
 ## Try it
 
@@ -41,6 +41,7 @@ Tests per source file:
 | --- | --- |
 | `packages/niddy` | The package: a Playwright fixture (`niddy/playwright`) and the `niddy` CLI. |
 | `apps/site` | niddy's website, and niddy's first real test suite. |
+| `apps/coverage-lab` | Ten navigation scenarios with hand-checked answers. Proves the recorder is complete. |
 
 Users will install only `packages/niddy`. The apps are how it's built and proven.
 

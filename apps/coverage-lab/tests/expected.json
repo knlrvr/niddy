@@ -1,0 +1,185 @@
+{
+  "_comment": "Ground truth from reading the app code. mustTouch: files whose code must run (executed or module-evaluated). mustExecute: files where a function must have been called. mustNotTouch: files that must not run. Note: the minifier inlines small functions called once (renderWidget, computeTax), so those files can show as module-evaluated rather than function-executed; mustExecute only lists functions that survive bundling.",
+  "home only": {
+    "mustTouch": [
+      "src/main.ts",
+      "src/components/header.ts",
+      "src/pages/home.ts",
+      "src/router.ts"
+    ],
+    "mustExecute": [
+      "src/components/header.ts",
+      "src/pages/home.ts",
+      "src/router.ts"
+    ],
+    "mustNotTouch": [
+      "src/pages/cart.ts",
+      "src/pages/about.ts",
+      "src/lib/price.ts",
+      "src/lib/promo.ts",
+      "src/products.ts",
+      "src/checkout.ts",
+      "src/help.ts",
+      "src/widget.ts",
+      "src/workers/tax-worker.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "full-page navigation: home to products": {
+    "mustTouch": [
+      "src/main.ts",
+      "src/pages/home.ts",
+      "src/router.ts",
+      "src/products.ts",
+      "src/lib/price.ts",
+      "src/components/header.ts",
+      "src/widget.ts"
+    ],
+    "mustExecute": [
+      "src/pages/home.ts",
+      "src/lib/price.ts",
+      "src/components/header.ts"
+    ],
+    "mustNotTouch": [
+      "src/pages/cart.ts",
+      "src/checkout.ts",
+      "src/lib/promo.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "three hops: home, products, checkout": {
+    "mustTouch": [
+      "src/main.ts",
+      "src/pages/home.ts",
+      "src/products.ts",
+      "src/checkout.ts",
+      "src/lib/price.ts",
+      "src/components/header.ts",
+      "src/widget.ts",
+      "src/workers/tax-worker.ts"
+    ],
+    "mustExecute": [
+      "src/pages/home.ts",
+      "src/lib/price.ts",
+      "src/workers/tax-worker.ts"
+    ],
+    "mustNotTouch": [
+      "src/pages/cart.ts",
+      "src/lib/promo.ts",
+      "src/help.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "client-side route with lazy import: cart": {
+    "mustTouch": [
+      "src/main.ts",
+      "src/router.ts",
+      "src/pages/cart.ts",
+      "src/lib/price.ts"
+    ],
+    "mustExecute": [
+      "src/pages/cart.ts",
+      "src/lib/price.ts",
+      "src/router.ts"
+    ],
+    "mustNotTouch": [
+      "src/pages/about.ts",
+      "src/products.ts",
+      "src/checkout.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "client-side route: about, cart never loads": {
+    "mustTouch": [
+      "src/main.ts",
+      "src/router.ts",
+      "src/pages/about.ts"
+    ],
+    "mustExecute": [
+      "src/pages/about.ts"
+    ],
+    "mustNotTouch": [
+      "src/pages/cart.ts",
+      "src/lib/price.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "popup window that closes itself": {
+    "mustTouch": [
+      "src/main.ts",
+      "src/help.ts"
+    ],
+    "mustExecute": [],
+    "mustNotTouch": [
+      "src/pages/cart.ts",
+      "src/lib/price.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "same-origin iframe": {
+    "mustTouch": [
+      "src/products.ts",
+      "src/widget.ts",
+      "src/lib/price.ts"
+    ],
+    "mustExecute": [
+      "src/lib/price.ts"
+    ],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/pages/home.ts",
+      "src/checkout.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "dedicated web worker: checkout tax": {
+    "mustTouch": [
+      "src/checkout.ts",
+      "src/lib/price.ts",
+      "src/workers/tax-worker.ts"
+    ],
+    "mustExecute": [
+      "src/lib/price.ts",
+      "src/workers/tax-worker.ts"
+    ],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/products.ts",
+      "src/widget.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "reload after running a function": {
+    "mustTouch": [
+      "src/main.ts",
+      "src/lib/promo.ts",
+      "src/pages/home.ts"
+    ],
+    "mustExecute": [
+      "src/lib/promo.ts"
+    ],
+    "mustNotTouch": [
+      "src/pages/cart.ts",
+      "src/products.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "back navigation": {
+    "mustTouch": [
+      "src/main.ts",
+      "src/lib/promo.ts",
+      "src/products.ts",
+      "src/lib/price.ts",
+      "src/pages/home.ts"
+    ],
+    "mustExecute": [
+      "src/lib/promo.ts",
+      "src/lib/price.ts"
+    ],
+    "mustNotTouch": [
+      "src/pages/cart.ts",
+      "src/checkout.ts",
+      "src/lib/unused.ts"
+    ]
+  }
+}
