@@ -29,9 +29,18 @@ export default defineConfig({
       args: keepRenderDocument ? [] : niddyChromiumArgs,
     },
   },
-  webServer: {
-    command: 'npx vite preview --port 4173 --strictPort --bypass-lock',
-    url: 'http://localhost:4173',
-    reuseExistingServer: !process.env.CI,
-  },
+  webServer: [
+    {
+      command: 'npx vite preview --port 4173 --strictPort --bypass-lock',
+      url: 'http://localhost:4173',
+      reuseExistingServer: !process.env.CI,
+    },
+    // A second origin for the cross-origin iframe scenarios, serving the same build. It answers
+    // as localhost:4175 (same site as the app) and as 127.0.0.1:4175 (another site).
+    {
+      command: 'npx vite preview --host 127.0.0.1 --port 4175 --strictPort --bypass-lock',
+      url: 'http://127.0.0.1:4175',
+      reuseExistingServer: !process.env.CI,
+    },
+  ],
 });

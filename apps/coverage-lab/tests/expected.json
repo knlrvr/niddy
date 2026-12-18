@@ -132,6 +132,105 @@
       "src/lib/unused.ts"
     ]
   },
+  "cross-origin iframe on the same site (another port)": {
+    "mustTouch": [
+      "src/partners.ts",
+      "src/partner.ts",
+      "src/partner/rates.ts"
+    ],
+    "mustExecute": [
+      "src/partner/rates.ts"
+    ],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/pages/home.ts",
+      "src/products.ts",
+      "src/checkout.ts",
+      "src/widget.ts",
+      "src/lib/price.ts",
+      "src/stock.ts",
+      "src/sw.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "cross-site iframe (shares the page process by default)": {
+    "mustTouch": [
+      "src/partners.ts",
+      "src/partner.ts",
+      "src/partner/rates.ts"
+    ],
+    "mustExecute": [
+      "src/partner/rates.ts"
+    ],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/pages/home.ts",
+      "src/products.ts",
+      "src/checkout.ts",
+      "src/widget.ts",
+      "src/lib/price.ts",
+      "src/stock.ts",
+      "src/sw.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "cross-site iframe in its own process (site isolation on)": {
+    "mustTouch": [
+      "src/partners.ts",
+      "src/partner.ts",
+      "src/partner/rates.ts"
+    ],
+    "mustExecute": [
+      "src/partner/rates.ts"
+    ],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/pages/home.ts",
+      "src/products.ts",
+      "src/checkout.ts",
+      "src/widget.ts",
+      "src/lib/price.ts",
+      "src/stock.ts",
+      "src/sw.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "out-of-process iframe, then the page navigates away": {
+    "mustTouch": [
+      "src/partners.ts",
+      "src/partner.ts",
+      "src/partner/rates.ts",
+      "src/main.ts",
+      "src/pages/home.ts",
+      "src/router.ts"
+    ],
+    "mustExecute": [
+      "src/partner/rates.ts",
+      "src/pages/home.ts"
+    ],
+    "mustNotTouch": [
+      "src/products.ts",
+      "src/checkout.ts",
+      "src/widget.ts",
+      "src/stock.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "out-of-process iframe removed by the page": {
+    "mustBeIncomplete": true,
+    "mustTouch": [
+      "src/partners.ts"
+    ],
+    "mustExecute": [
+      "src/partners.ts"
+    ],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/products.ts",
+      "src/checkout.ts",
+      "src/lib/unused.ts"
+    ]
+  },
   "dedicated web worker: checkout tax": {
     "mustTouch": [
       "src/checkout.ts",

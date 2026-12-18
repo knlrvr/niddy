@@ -2,7 +2,7 @@
   "name": "@niddy/coverage-lab",
   "private": true,
   "type": "module",
-  "description": "Ten navigation scenarios with known answers. Proves niddy's recorder catches every file each test ran.",
+  "description": "Eighteen scenarios with known answers. Proves niddy's recorder catches every file each test ran.",
   "scripts": {
     "build": "vite build",
     "test": "vite build && playwright test && node scripts/check.mjs",

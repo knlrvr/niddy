@@ -11,8 +11,8 @@
 //
 // Recording modes (NIDDY_MODE):
 //   snapshot  (default) raw CDP precise coverage on every page in the context, popups included,
-//             plus dedicated workers and service workers; snapshots at each navigation, before
-//             window.close(), and at the end of the test.
+//             plus dedicated workers, service workers and out-of-process iframes; snapshots at each
+//             navigation, before window.close(), and at the end of the test.
 //   naive     page.coverage on the first page, read once at the end. Kept as a baseline.
 //   off       records nothing, for measuring overhead.
 //
@@ -67,6 +67,12 @@ class SnapshotRecorder implements Recorder {
   // Target.setAutoAttach + sendMessageToTarget, and read with best-effort coverage because
   // Playwright resumes a new worker before precise coverage could be started in it.
   private workers = new Set<string>();
+  // An out-of-process iframe (a cross-site frame under site isolation) is a V8 isolate of its own,
+  // and the page's coverage never includes it. It's attached paused, so precise coverage starts
+  // before any of its scripts run. Keyed by session ID, with the reason of the last snapshot that
+  // read it.
+  private frames = new Map<string, { url: string; lastRead?: string }>();
+  private holdingNavigations?: Promise<void>;
   private attaching = new Set<Promise<void>>();
   private nextId = 1;
   private pending = new Map<number, (value: { result?: unknown; error?: unknown }) => void>();
@@ -109,6 +115,18 @@ class SnapshotRecorder implements Recorder {
           const enabled = await this.toTarget(e.sessionId, 'Profiler.enable');
           if (enabled.error) this.errors.push(`worker coverage: ${String(enabled.error)}`);
           else this.workers.add(e.sessionId);
+        } else if (e.targetInfo.type === 'iframe') {
+          const enabled = await this.toTarget(e.sessionId, 'Profiler.enable');
+          const started = enabled.error
+            ? enabled
+            : await this.toTarget(e.sessionId, 'Profiler.startPreciseCoverage', { callCount: true, detailed: true });
+          if (started.error) {
+            this.closedWithoutSnapshot = true;
+            this.errors.push(`iframe ${e.targetInfo.url} coverage: ${String(started.error)}`);
+          } else {
+            this.frames.set(e.sessionId, { url: e.targetInfo.url });
+            await this.holdNavigations().catch((err) => this.errors.push(`holding navigations: ${(err as Error).message}`));
+          }
         }
         // Every auto-attached target is paused until resumed, worker or not.
         if (e.waitingForDebugger) await this.toTarget(e.sessionId, 'Runtime.runIfWaitingForDebugger');
@@ -116,7 +134,20 @@ class SnapshotRecorder implements Recorder {
       this.attaching.add(attach);
       void attach.finally(() => this.attaching.delete(attach));
     });
-    session.on('Target.detachedFromTarget', (e) => this.workers.delete(e.sessionId));
+    session.on('Target.detachedFromTarget', (e) => {
+      this.workers.delete(e.sessionId);
+      const frame = this.frames.get(e.sessionId);
+      if (!frame) return;
+      this.frames.delete(e.sessionId);
+      // A frame that goes away as its page navigates or closes was read just before, like the page.
+      // Any other way (removed by script, or navigated to another site, which swaps its process)
+      // loses whatever ran since the last read, so the recording is flagged.
+      const leaving = frame.lastRead?.startsWith('navigation-start') || frame.lastRead === 'window.close';
+      if (!leaving) {
+        this.closedWithoutSnapshot = true;
+        this.errors.push(`${frame.url ? `iframe ${frame.url}` : 'an out-of-process iframe'} closed before its last coverage was read`);
+      }
+    });
     await session.send('Profiler.enable');
     await session.send('Profiler.startPreciseCoverage', { callCount: true, detailed: true });
     await session.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: false });
@@ -125,6 +156,9 @@ class SnapshotRecorder implements Recorder {
   async snapshot(reason: string) {
     if (!this.session || this.page.isClosed()) return;
     await Promise.all(this.attaching);
+    // Frames go first, all at once: at a navigation they are torn down as soon as the new
+    // document commits, and the page's own coverage survives that.
+    const frames = Promise.all([...this.frames].map(([frameSession, frame]) => this.readFrame(frameSession, frame, reason)));
     try {
       // takePreciseCoverage returns counts since the previous call and resets them, so snapshots
       // are deltas; the mapper unions them.
@@ -134,11 +168,51 @@ class SnapshotRecorder implements Recorder {
     } catch (e) {
       this.errors.push(`${reason}: ${(e as Error).message}`);
     }
+    await frames;
     for (const workerSession of this.workers) {
       const reply = await this.toTarget(workerSession, 'Profiler.getBestEffortCoverage');
       const result = (reply.result as { result?: ScriptCoverage[] } | undefined)?.result;
       if (result) this.snapshots.push({ reason: `${reason} (worker)`, scripts: result });
       else this.errors.push(`worker snapshot at ${reason}: ${JSON.stringify(reply.error ?? reply).slice(0, 200)}`);
+    }
+  }
+
+  // A page's navigation tears its out-of-process iframes down as soon as the new document commits,
+  // well before Playwright's request event could get a snapshot in. So once a page has one, each
+  // main-frame document request is held, in the browser, until the frames have been read. Only the
+  // frames: the page itself answers nothing while its navigation is held, and its coverage
+  // survives the navigation anyway (RenderDocument off).
+  private holdNavigations() {
+    this.holdingNavigations ??= (async () => {
+      const session = this.session!;
+      const { frameTree } = await session.send('Page.getFrameTree');
+      const mainFrameId = frameTree.frame.id;
+      session.on('Fetch.requestPaused', (e) => {
+        void (async () => {
+          if (e.frameId === mainFrameId) {
+            const reason = `navigation-start ${e.request.url}`;
+            await Promise.all([...this.frames].map(([frameSession, frame]) => this.readFrame(frameSession, frame, reason)));
+          }
+          await session.send('Fetch.continueRequest', { requestId: e.requestId }).catch(() => {});
+        })();
+      });
+      await session.send('Fetch.enable', { patterns: [{ resourceType: 'Document', requestStage: 'Request' }] });
+    })();
+    return this.holdingNavigations;
+  }
+
+  private async readFrame(frameSession: string, frame: { url: string; lastRead?: string }, reason: string) {
+    const reply = await this.toTarget(frameSession, 'Profiler.takePreciseCoverage');
+    const result = (reply.result as { result?: ScriptCoverage[] } | undefined)?.result;
+    if (result) {
+      // The frame attaches before its document loads, so its URL is only known from its scripts.
+      frame.url ||= result.find((script) => script.url)?.url ?? '';
+      this.snapshots.push({ reason: `${reason} (iframe ${frame.url})`, scripts: result });
+      frame.lastRead = reason;
+    } else if (this.frames.has(frameSession)) {
+      // A frame that detached mid-read is flagged by the detach handler instead.
+      this.closedWithoutSnapshot = true;
+      this.errors.push(`iframe ${frame.url} snapshot at ${reason}: ${JSON.stringify(reply.error ?? reply).slice(0, 200)}`);
     }
   }
 
