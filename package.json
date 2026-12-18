@@ -1,0 +1,15 @@
+{
+  "name": "niddy-monorepo",
+  "private": true,
+  "description": "Evidence-based test selection and failure analysis for Playwright",
+  "license": "MIT",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "demo": "npm run demo -w apps/site",
+    "test": "npm test -w apps/site"
+  }
+}

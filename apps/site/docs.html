@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>niddy quickstart</title>
+    <meta name="description" content="Record which source files each Playwright test runs, in five steps." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="frame">
+      <header class="site-header">
+        <a class="wordmark" href="/" aria-label="niddy home">
+          <svg class="wordmark-glyph" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 4v16M19 4v16" />
+            <path d="M5 7l14 4M5 11l14 4M5 15l14 4" />
+          </svg>
+          <span>niddy</span>
+        </a>
+        <button class="menu-button" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+        <nav id="site-nav" class="site-nav" aria-label="Main">
+          <a href="/#how">How it works</a>
+          <a href="/#audit">The audit</a>
+          <a href="/docs.html" aria-current="page">Docs</a>
+          <a data-repo-link href="#" rel="noopener">GitHub</a>
+        </nav>
+        <a class="button button-dark header-cta" href="/">Back to the overview</a>
+      </header>
+
+      <main id="main" class="docs">
+        <div class="docs-head">
+          <h1>Quickstart</h1>
+          <p class="lede">
+            Record which source files each of your Playwright tests runs, then read the map. Five steps, about ten minutes. Selection isn't
+            built yet, so this is the whole product for now.
+          </p>
+        </div>
+
+        <ol class="docs-steps">
+          <li>
+            <h2>Get niddy</h2>
+            <p>niddy isn't on npm yet. Clone the repo and install it, then add it to your project from the local path.</p>
+            <div class="code" data-copy-root>
+              <pre><code data-copy-text>git clone https://github.com/knlrvr/niddy.git
+cd niddy &amp;&amp; npm install
+cd ../your-app &amp;&amp; npm install -D ../niddy/packages/niddy</code></pre>
+              <button class="code-copy" type="button" data-copy-button>Copy</button>
+            </div>
+          </li>
+          <li>
+            <h2>Import <code>test</code> from niddy</h2>
+            <p>One import change per test file. If you have your own fixtures, combine them with <code>mergeTests()</code>.</p>
+            <div class="code" data-copy-root>
+              <pre><code data-copy-text>// before: import { test, expect } from '@playwright/test';
+import { test, expect } from 'niddy/playwright';
+
+// or, with your own fixtures:
+import { mergeTests } from '@playwright/test';
+import { test as niddy } from 'niddy/playwright';
+export const test = mergeTests(myFixtures, niddy);</code></pre>
+              <button class="code-copy" type="button" data-copy-button>Copy</button>
+            </div>
+          </li>
+          <li>
+            <h2>Launch Chromium with niddy's arguments</h2>
+            <p>
+              Coverage comes from Chromium only. One Chrome feature, RenderDocument, throws away a page's coverage on navigation, so niddy turns it
+              off.
+            </p>
+            <div class="code" data-copy-root>
+              <pre><code data-copy-text>// playwright.config.ts
+import { defineConfig, devices } from '@playwright/test';
+import { niddyChromiumArgs } from 'niddy/playwright';
+
+export default defineConfig({
+  use: {
+    ...devices['Desktop Chrome'],
+    launchOptions: { args: niddyChromiumArgs },
+  },
+});</code></pre>
+              <button class="code-copy" type="button" data-copy-button>Copy</button>
+            </div>
+          </li>
+          <li>
+            <h2>Build with source maps</h2>
+            <p>niddy maps the bundled code the browser ran back to your files. It reads source maps from <code>dist/</code> by default.</p>
+            <div class="code" data-copy-root>
+              <pre><code data-copy-text>// vite.config.ts
+export default defineConfig({ build: { sourcemap: true } });</code></pre>
+              <button class="code-copy" type="button" data-copy-button>Copy</button>
+            </div>
+          </li>
+          <li>
+            <h2>Run your tests and read the map</h2>
+            <p>Each test writes a small JSON file to <code>.niddy/</code>. The map lists every test with the files it ran, then every file with how many tests ran it.</p>
+            <div class="code" data-copy-root>
+              <pre><code data-copy-text>npx playwright test
+npx niddy map</code></pre>
+              <button class="code-copy" type="button" data-copy-button>Copy</button>
+            </div>
+          </li>
+        </ol>
+
+        <section class="docs-limits" aria-labelledby="limits-title">
+          <h2 id="limits-title">Known limits</h2>
+          <ul>
+            <li>Chromium only. Firefox and WebKit have no coverage API.</li>
+            <li>Turning off RenderDocument means tests run in a slightly different Chrome than your users have. Compare your suite's results with and without it.</li>
+            <li>Cross-origin iframes, service workers and shared workers aren't recorded yet.</li>
+            <li>A page your test closes with <code>page.close()</code> is marked incomplete rather than recorded. Pages that call <code>window.close()</code> are fine.</li>
+            <li>Tested so far with Vite builds. Next.js and monorepos are next.</li>
+          </ul>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <p>niddy is free and open source under the MIT license.</p>
+        <p class="footer-note">A niddy-noddy is the tool knitters use to wind yarn into measured skeins.</p>
+      </footer>
+    </div>
+    <script type="module" src="/src/docs.ts"></script>
+  </body>
+</html>

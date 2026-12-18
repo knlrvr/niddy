@@ -1,0 +1,23 @@
+import { defineConfig, devices } from '@playwright/test';
+import { niddyChromiumArgs } from 'niddy/playwright';
+
+export default defineConfig({
+  testDir: 'tests',
+  fullyParallel: true,
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
+  use: {
+    ...devices['Desktop Chrome'],
+    baseURL: 'http://localhost:4174',
+    launchOptions: {
+      // CHROME_PATH lets you use an installed Chrome when Playwright's download isn't available.
+      ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
+      args: niddyChromiumArgs,
+    },
+  },
+  webServer: {
+    command: 'npx vite preview --port 4174 --strictPort --bypass-lock',
+    url: 'http://localhost:4174',
+    reuseExistingServer: !process.env.CI,
+  },
+});

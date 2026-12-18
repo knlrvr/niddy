@@ -1,0 +1,60 @@
+# niddy
+
+Run the Playwright tests your change touched, and prove you skipped the rest safely.
+
+niddy records which source files each Playwright test actually runs in the browser. From that map it will pick the tests a pull request can affect, run everything when it can't be sure, and keep auditing the tests it skipped so every miss is published.
+
+**Status: prototype.** Per-test coverage recording works. Selection and the audit are next. niddy isn't on npm yet.
+
+## Try it
+
+```sh
+git clone https://github.com/knlrvr/niddy.git
+cd niddy
+npm install
+npx playwright install chromium   # or: export CHROME_PATH=/path/to/chrome
+npm run demo
+```
+
+`npm run demo` builds niddy's own website, runs its Playwright suite with niddy recording, then prints the map:
+
+```
+niddy map: run "snapshot", 10 tests, 6 source files
+
+tests/docs.spec.ts › each quickstart code block copies its own text
+    src/docs.ts  (loaded only)
+    src/shared/chrome.ts
+    src/site-config.ts  (loaded only)
+...
+Tests per source file:
+      3  src/docs.ts
+      8  src/main.ts
+     10  src/shared/chrome.ts
+...
+```
+
+"Loaded only" means the file's module code ran but none of its functions did.
+
+## What's in the repo
+
+| Path | What it is |
+| --- | --- |
+| `packages/niddy` | The package: a Playwright fixture (`niddy/playwright`) and the `niddy` CLI. |
+| `apps/site` | niddy's website, and niddy's first real test suite. |
+
+Users will install only `packages/niddy`. The apps are how it's built and proven.
+
+## Using it in your own suite
+
+See the [quickstart](apps/site/docs.html). In short: import `test` from `niddy/playwright`, launch Chromium with `niddyChromiumArgs`, build with source maps, run your tests, then `npx niddy map`.
+
+## Known limits
+
+- Chromium only. Coverage comes from the Chrome DevTools Protocol.
+- niddy turns off Chrome's RenderDocument feature during tests, because it discards a page's coverage on navigation.
+- Verified with one worker and no retries so far.
+- Records source files only. Request bodies, cookies and storage are never recorded, and source code is never copied.
+
+## License
+
+MIT

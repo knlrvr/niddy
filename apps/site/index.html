@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>niddy: run the Playwright tests your change touched</title>
+    <meta
+      name="description"
+      content="niddy records which source files each Playwright test runs, then picks the tests a pull request can affect. Free and open source."
+    />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="frame">
+      <header class="site-header">
+        <a class="wordmark" href="/" aria-label="niddy home">
+          <svg class="wordmark-glyph" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 4v16M19 4v16" />
+            <path d="M5 7l14 4M5 11l14 4M5 15l14 4" />
+          </svg>
+          <span>niddy</span>
+        </a>
+        <button class="menu-button" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+        <nav id="site-nav" class="site-nav" aria-label="Main">
+          <a href="#how">How it works</a>
+          <a href="#audit">The audit</a>
+          <a href="/docs.html">Docs</a>
+          <a data-repo-link href="#" rel="noopener">GitHub</a>
+        </nav>
+        <a class="button button-dark header-cta" href="/docs.html">Read the quickstart</a>
+      </header>
+
+      <main id="main">
+        <section class="hero" aria-labelledby="hero-title">
+          <div class="hero-copy">
+            <h1 id="hero-title">
+              <span>Run the tests your change touched.</span>
+              <span class="quiet">Prove you skipped the rest safely.</span>
+            </h1>
+            <p class="lede">
+              niddy records which source files each Playwright test runs, then picks the tests a pull request can affect.
+              When it can't be sure, it runs everything. Every skipped test gets audited later, and every miss is published.
+            </p>
+            <div class="hero-actions">
+              <a class="button button-dark" href="/docs.html">Read the quickstart</a>
+              <div class="command" data-copy-root>
+                <code data-copy-text></code>
+                <button class="command-copy" type="button" data-copy-button>Copy</button>
+              </div>
+            </div>
+            <p class="fine-print">niddy is a prototype and isn't on npm yet. Today it records coverage; selection comes next.</p>
+          </div>
+
+          <div class="hero-swatch" id="swatch-root" aria-live="polite">
+            <p class="swatch-loading">Loading the swatch…</p>
+          </div>
+        </section>
+
+        <section class="jobs" aria-labelledby="jobs-title">
+          <h2 id="jobs-title" class="visually-hidden">What niddy does</h2>
+          <div class="job">
+            <h3>Select</h3>
+            <p>Pick the tests a pull request can affect from what each test actually ran in the browser, not from import graphs.</p>
+            <p class="job-status job-status-now">Being built now</p>
+          </div>
+          <div class="job">
+            <h3>Explain</h3>
+            <p>Compare passing and failing runs of a flaky test and report the most likely explanation, with the evidence behind it.</p>
+            <p class="job-status">Later</p>
+          </div>
+          <div class="job">
+            <h3>Connect</h3>
+            <p>Tie tests, application code and failure history together, so a pull request shows what it touches and what tends to break.</p>
+            <p class="job-status">Later</p>
+          </div>
+        </section>
+
+        <section class="how" id="how" aria-labelledby="how-title">
+          <div class="section-head">
+            <h2 id="how-title">How a pull request gets its tests</h2>
+            <p>Six steps, in order. Each one can only add tests, never quietly drop them.</p>
+          </div>
+          <ol class="pipeline">
+            <li>
+              <h3>Changed files</h3>
+              <p>niddy diffs the pull request against the commit it branched from.</p>
+            </li>
+            <li>
+              <h3>Coverage lookup</h3>
+              <p>A map built on main lists the source files each test ran, recorded from the browser while the test ran.</p>
+            </li>
+            <li>
+              <h3>Affected tests</h3>
+              <p>Every test that ran a changed file is selected.</p>
+            </li>
+            <li>
+              <h3>Dependency expansion</h3>
+              <p>Serial groups, shared setup and setup projects come along, so selected tests never run without what they depend on.</p>
+            </li>
+            <li>
+              <h3>Safety rules</h3>
+              <p>Dependency, config and global style changes run everything. So does any file niddy has never seen run.</p>
+            </li>
+            <li>
+              <h3>Final selection</h3>
+              <p>The tests run, and the pull request gets a report of what ran and why.</p>
+            </li>
+          </ol>
+        </section>
+
+        <section class="audit" id="audit" aria-labelledby="audit-title">
+          <div class="audit-copy">
+            <h2 id="audit-title">Trust comes from the misses you can see.</h2>
+            <p>
+              Skipping tests is only safe if you can check it. niddy keeps running the full suite on every merge to main and on a sample of
+              pull requests, and counts every failure in a test it would have skipped. That count never shrinks after the fact, and it's printed
+              on every report with its uncertainty.
+            </p>
+          </div>
+          <figure class="report">
+            <figcaption>Example report. niddy doesn't select tests yet; this is what it's being built to post.</figcaption>
+            <div class="report-body">
+              <p class="report-title">niddy ran 42 of 310 tests for this pull request</p>
+              <dl class="report-rows">
+                <div><dt>38</dt><dd>ran a changed file: <code>src/cart/total.ts</code>, <code>src/cart/CartRow.tsx</code></dd></div>
+                <div><dt>4</dt><dd>always run (smoke tests)</dd></div>
+                <div><dt>268</dt><dd>skipped</dd></div>
+              </dl>
+              <p class="report-line">Test time avoided: 31 min 12 s</p>
+              <p class="report-line">Audit so far: 0 raw misses across 412 audited pull requests. 95% upper bound on the miss rate: 0.73%.</p>
+              <p class="report-line report-miss">
+                <span class="miss-dot" aria-hidden="true"></span>
+                1 raw miss on main last week: <code>checkout.spec.ts › applies a coupon</code>. Classified likely flaky (failed 3 of 40 runs on
+                unchanged code). It stays on the record.
+              </p>
+            </div>
+          </figure>
+        </section>
+
+        <section class="records" aria-labelledby="records-title">
+          <div class="section-head">
+            <h2 id="records-title">What niddy writes down</h2>
+            <p>Your CI artifacts get shared, so the defaults assume someone will read them.</p>
+          </div>
+          <div class="records-columns">
+            <div>
+              <h3>Recorded</h3>
+              <ul>
+                <li>Which of your source files each test ran</li>
+                <li>Each test attempt's result, duration, retry and worker</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Never recorded by default</h3>
+              <ul>
+                <li>Request and response bodies, cookies and storage values</li>
+                <li>Your source code. Source maps are read, never copied</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="status" aria-labelledby="status-title">
+          <div class="section-head">
+            <h2 id="status-title">Where it stands</h2>
+            <p>Built in the open. This site is also niddy's first real test suite.</p>
+          </div>
+          <ul class="status-list">
+            <li class="is-done"><p><strong>Per-test coverage recording</strong> across navigations, popups, iframes and web workers, read with <code>npx niddy map</code>.</p></li>
+            <li class="is-next"><p><strong>Selection engine</strong> with dependency expansion and safety rules.</p></li>
+            <li class="is-next"><p><strong>Permanent shadow audit</strong> and the pull request report.</p></li>
+            <li class="is-later"><p><strong>Flake explanations</strong>, once selection is in real use.</p></li>
+          </ul>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <p>niddy is free and open source under the MIT license.</p>
+        <p class="footer-note">A niddy-noddy is the tool knitters use to wind yarn into measured skeins.</p>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
