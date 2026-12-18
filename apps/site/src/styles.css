@@ -669,21 +669,85 @@ main > section + section {
 
 /* Footer */
 .site-footer {
-  display: flex;
-  justify-content: space-between;
-  gap: 24px;
-  flex-wrap: wrap;
-  padding-top: 32px;
-  padding-bottom: 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 48px;
+  row-gap: 40px;
+  padding-top: 56px;
+  padding-bottom: 32px;
   border-top: 1px solid var(--rule);
-  font-size: 14px;
+  font-size: 15px;
   color: var(--graphite);
+}
+
+.footer-brand {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  max-width: 26em;
+}
+
+.footer-wordmark {
+  color: var(--ink);
+  font-size: 24px;
 }
 
 .footer-note {
   font-family: var(--serif);
   font-style: italic;
   font-size: 16px;
+}
+
+.footer-label {
+  margin-bottom: 14px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.footer-links ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.site-footer a:not(.wordmark) {
+  text-decoration: none;
+  color: var(--graphite);
+}
+
+.site-footer a:not(.wordmark):hover {
+  color: var(--yarn);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.footer-base {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px 24px;
+  flex-wrap: wrap;
+  padding-top: 24px;
+  border-top: 1px solid var(--rule);
+  font-size: 14px;
+}
+
+/* A link inside a sentence needs an underline to be seen as one. */
+.site-footer .footer-base a:not(.wordmark) {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--unselected);
+  text-underline-offset: 3px;
+}
+
+.site-footer .footer-base a:not(.wordmark):hover {
+  color: var(--yarn);
+  text-decoration-color: currentColor;
 }
 
 /* Docs */
@@ -864,5 +928,13 @@ main > section + section {
   .docs-steps li::before {
     grid-row: auto;
     margin-bottom: 12px;
+  }
+  .site-footer {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 24px;
+    padding-top: 40px;
+  }
+  .footer-brand {
+    grid-column: 1 / -1;
   }
 }
