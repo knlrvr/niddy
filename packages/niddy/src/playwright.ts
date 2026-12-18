@@ -17,21 +17,35 @@
 //   off       records nothing, for measuring overhead.
 //
 // Chrome must run with niddyChromiumArgs (RenderDocument off), or coverage from earlier pages is
-// lost on full-page navigation. See packages/niddy/README.md.
+// lost on full-page navigation. The config's globalSetup should include niddyGlobalSetup, which
+// clears an earlier run's records before each run.
 //
 // Output: one JSON file per test attempt in <niddyOutDir>/runs/<run>/, read by `npx niddy map`.
+// Retries, repeats and other projects each get their own file; see attempt.ts.
 
 import { test as base, expect, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { RECORD_SCHEMA, describeAttempt, describeTest, recordFileName } from './attempt.ts';
+import { runNameFromEnv } from './global-setup.ts';
 import { CoverageMapper, type ScriptCoverage } from './map-coverage.ts';
 
 /** Launch arguments niddy needs. Chrome's RenderDocument discards a page's coverage on navigation. */
 export const niddyChromiumArgs = ['--disable-features=RenderDocument'];
 
+/**
+ * Path to niddy's global setup, for playwright.config's `globalSetup`. It clears the records an
+ * earlier run left, so each run's folder holds only its own attempts. Its extension follows this
+ * file's, so the path stays right once the package is built to JavaScript.
+ */
+export const niddyGlobalSetup = fileURLToPath(
+  new URL(`./global-setup${path.extname(fileURLToPath(import.meta.url))}`, import.meta.url),
+);
+
 type Mode = 'snapshot' | 'naive' | 'off';
 const mode = (process.env.NIDDY_MODE ?? 'snapshot') as Mode;
-const runName = process.env.NIDDY_RUN ?? mode;
+const runName = runNameFromEnv();
 
 interface Recorder {
   start(): Promise<void>;
@@ -235,12 +249,27 @@ type NiddyOptions = {
   niddySourcePrefix: string;
 };
 
-export const test = base.extend<NiddyOptions & { niddyCoverage: void }>({
+type NiddyWorkerFixtures = {
+  /** IDs of the tests that have started in this worker process, oldest first. */
+  niddyTestsInWorker: string[];
+};
+
+export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWorkerFixtures>({
   niddyDistDir: ['dist', { option: true }],
   niddyOutDir: ['.niddy', { option: true }],
   niddySourcePrefix: ['src/', { option: true }],
+  // A worker fixture lives as long as its worker process, so the list starts empty in every new
+  // worker, including the one Playwright starts after a failure.
+  niddyTestsInWorker: [
+    async ({}, use) => {
+      await use([]);
+    },
+    { scope: 'worker' },
+  ],
   niddyCoverage: [
-    async ({ context, page, niddyDistDir, niddyOutDir, niddySourcePrefix }, use, testInfo) => {
+    async ({ context, page, niddyDistDir, niddyOutDir, niddySourcePrefix, niddyTestsInWorker }, use, testInfo) => {
+      const earlierTestsInWorker = [...niddyTestsInWorker];
+      niddyTestsInWorker.push(testInfo.testId);
       if (mode === 'off') return use();
       const root = process.cwd();
       const { recorders, ensureRecorder, watchNavigations } = await installRecording(context);
@@ -268,18 +297,14 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }>({
       }
 
       const sorted = (s: Set<string>) => [...s].sort();
-      const file = path.relative(root, testInfo.file).split(path.sep).join('/');
+      const testIdentity = describeTest(testInfo, root);
+      const attempt = describeAttempt(testInfo, earlierTestsInWorker);
       const result = {
-        schema: 1,
+        schema: RECORD_SCHEMA,
         run: runName,
         mode,
-        test: {
-          file,
-          title: testInfo.title,
-          titlePath: testInfo.titlePath.slice(1),
-          project: testInfo.project.name,
-        },
-        attempt: { retry: testInfo.retry, worker: testInfo.workerIndex, status: testInfo.status, durationMs: testInfo.duration },
+        test: testIdentity,
+        attempt,
         pagesRecorded: recorders.size,
         snapshots: snapshotCount,
         incomplete,
@@ -292,11 +317,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }>({
 
       const outDir = path.resolve(root, niddyOutDir, 'runs', runName);
       fs.mkdirSync(outDir, { recursive: true });
-      const slug = `${file}-${testInfo.titlePath.slice(1).join('-')}-r${testInfo.retry}`
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '');
-      fs.writeFileSync(path.join(outDir, `${slug}.json`), JSON.stringify(result, null, 2));
+      fs.writeFileSync(path.join(outDir, recordFileName(testIdentity, attempt)), JSON.stringify(result, null, 2));
     },
     { auto: true },
   ],

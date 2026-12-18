@@ -1,8 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
-import { niddyChromiumArgs } from 'niddy/playwright';
+import { niddyChromiumArgs, niddyGlobalSetup } from 'niddy/playwright';
 
 export default defineConfig({
   testDir: 'tests',
+  // Clears this run's records from earlier runs, so .niddy only holds the latest attempts.
+  globalSetup: niddyGlobalSetup,
   fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],

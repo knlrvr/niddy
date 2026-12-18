@@ -1,5 +1,5 @@
 {
-  "_comment": "Ground truth from reading the app code. mustTouch: files whose code must run (executed or module-evaluated). mustExecute: files where a function must have been called. mustNotTouch: files that must not run. Note: the minifier inlines small functions called once (renderWidget, computeTax), so those files can show as module-evaluated rather than function-executed; mustExecute only lists functions that survive bundling.",
+  "_comment": "Ground truth from reading the app code. mustTouch: files whose code must run (executed or module-evaluated). mustExecute: files where a function must have been called. mustNotTouch: files that must not run. Note: the minifier inlines small functions called once (renderWidget, computeTax), so those files can show as module-evaluated rather than function-executed; mustExecute only lists functions that survive bundling. attempts: the status of each attempt in order (default: one attempt that passed).",
   "home only": {
     "mustTouch": [
       "src/main.ts",
@@ -179,6 +179,35 @@
     "mustNotTouch": [
       "src/pages/cart.ts",
       "src/checkout.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "fails on the first attempt, passes on the retry": {
+    "attempts": [
+      "failed",
+      "passed"
+    ],
+    "mustTouch": [
+      "src/main.ts",
+      "src/components/header.ts",
+      "src/pages/home.ts",
+      "src/router.ts"
+    ],
+    "mustExecute": [
+      "src/components/header.ts",
+      "src/pages/home.ts",
+      "src/router.ts"
+    ],
+    "mustNotTouch": [
+      "src/pages/cart.ts",
+      "src/pages/about.ts",
+      "src/lib/price.ts",
+      "src/lib/promo.ts",
+      "src/products.ts",
+      "src/checkout.ts",
+      "src/help.ts",
+      "src/widget.ts",
+      "src/workers/tax-worker.ts",
       "src/lib/unused.ts"
     ]
   }

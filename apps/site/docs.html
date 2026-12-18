@@ -66,14 +66,15 @@ export const test = mergeTests(myFixtures, niddy);</code></pre>
             <h2>Launch Chromium with niddy's arguments</h2>
             <p>
               Coverage comes from Chromium only. One Chrome feature, RenderDocument, throws away a page's coverage on navigation, so niddy turns it
-              off.
+              off. niddy's global setup clears the last run's records before each run.
             </p>
             <div class="code" data-copy-root>
               <pre><code data-copy-text>// playwright.config.ts
 import { defineConfig, devices } from '@playwright/test';
-import { niddyChromiumArgs } from 'niddy/playwright';
+import { niddyChromiumArgs, niddyGlobalSetup } from 'niddy/playwright';
 
 export default defineConfig({
+  globalSetup: niddyGlobalSetup, // already have one? use an array
   use: {
     ...devices['Desktop Chrome'],
     launchOptions: { args: niddyChromiumArgs },

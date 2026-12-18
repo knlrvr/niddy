@@ -1,6 +1,6 @@
-// Ten tests, each moving through the app a different way. The assertions only check the UI;
-// the real check is scripts/check.mjs, which compares each test's recorded files with
-// tests/expected.json.
+// Ten tests, each moving through the app a different way, plus one that fails on its first
+// attempt so retries are recorded too. The assertions only check the UI; the real check is
+// scripts/check.mjs, which compares each test's recorded files with tests/expected.json.
 
 import { test, expect } from 'niddy/playwright';
 
@@ -73,4 +73,16 @@ test('back navigation', async ({ page }) => {
   await expect(page.locator('#product-list li')).toHaveCount(3);
   await page.goBack();
   await expect(page.locator('#welcome')).toBeVisible();
+});
+
+test.describe('retries', () => {
+  test.describe.configure({ retries: 1 });
+
+  test('fails on the first attempt, passes on the retry', async ({ page }, testInfo) => {
+    await page.goto('/');
+    await expect(page.locator('#welcome')).toBeVisible();
+    // Fails on purpose the first time, after the page has run, so the failed attempt has
+    // coverage to record. Its record must survive the retry's.
+    expect(testInfo.retry, 'this test fails on purpose on its first attempt').toBeGreaterThan(0);
+  });
 });
