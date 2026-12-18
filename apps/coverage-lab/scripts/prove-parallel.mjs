@@ -42,5 +42,5 @@ for (let i = 1; i <= runs; i++) {
 console.log('\n=== parallel proof ===');
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.run}${r.why ? `: ${r.why}` : ''}`);
 const passed = results.filter((r) => r.pass).length;
-console.log(`--> ${passed} of ${runs} runs recorded every test completely with two workers`);
+console.log(`--> ${passed} of ${runs} runs recorded every test as expected with two workers`);
 process.exit(passed === runs ? 0 : 1);

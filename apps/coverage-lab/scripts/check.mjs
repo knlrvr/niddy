@@ -5,7 +5,8 @@
 //
 // A test passes when, in every recorded attempt, every mustTouch file was touched, every
 // mustExecute file was executed, no mustNotTouch file was touched, and the recording wasn't
-// flagged incomplete. Its attempts' statuses must match `attempts` (default: one attempt that
+// flagged incomplete (unless `mustBeIncomplete` says the recording must be flagged, for coverage
+// niddy can't read). Its attempts' statuses must match `attempts` (default: one attempt that
 // passed), and each attempt's status, worker and earlier tests in the worker must match
 // Playwright's own JSON report (.niddy/playwright/<run>.json).
 // Writes .niddy/report.md. Exits 1 if any checked run has a failure.
@@ -60,8 +61,12 @@ function gradeCoverage(exp, rec) {
   if (missing.length) problems.push(`missing: ${missing.join(', ')}`);
   if (notExecuted.length) problems.push(`loaded but no function seen running: ${notExecuted.join(', ')}`);
   if (unexpected.length) problems.push(`should not run: ${unexpected.join(', ')}`);
-  if (rec.incomplete) problems.push('flagged incomplete (a page closed without a final snapshot)');
-  if (rec.errors?.length) problems.push(`errors: ${rec.errors.join(' | ')}`);
+  if (exp.mustBeIncomplete) {
+    if (!rec.incomplete) problems.push('should be flagged incomplete, but was not: coverage would be silently missing');
+  } else {
+    if (rec.incomplete) problems.push(`flagged incomplete: ${rec.errors?.join(' | ') || 'a page closed without a final snapshot'}`);
+    else if (rec.errors?.length) problems.push(`errors: ${rec.errors.join(' | ')}`);
+  }
   return problems;
 }
 
@@ -124,8 +129,8 @@ for (const mode of modes) {
     console.log(`${g.pass ? 'PASS' : 'FAIL'}  ${title}${problems ? `\n      ${g.problems.join('\n      ')}` : ''}`);
   }
   summary[mode] = { passed, total: titles.length, byTitle: Object.fromEntries(titles.map((t) => [t, grade(expected[t], recs[t], report).pass])) };
-  lines.push('', `**${passed} of ${titles.length} tests recorded completely.**`, '');
-  console.log(`--> ${passed} of ${titles.length} tests recorded completely`);
+  lines.push('', `**${passed} of ${titles.length} tests recorded as expected.**`, '');
+  console.log(`--> ${passed} of ${titles.length} tests recorded as expected`);
 }
 
 const runs = Object.keys(summary);

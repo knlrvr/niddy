@@ -14,6 +14,13 @@ export default defineConfig({
         checkout: page('checkout'),
         help: page('help'),
         widget: page('widget'),
+        stock: page('stock'),
+        // The service worker must be served from the site root to control every page, so it
+        // keeps a fixed name: /sw.js.
+        sw: fileURLToPath(new URL('./src/sw.ts', import.meta.url)),
+      },
+      output: {
+        entryFileNames: (chunk) => (chunk.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js'),
       },
     },
   },
