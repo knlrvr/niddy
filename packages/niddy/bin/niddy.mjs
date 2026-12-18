@@ -3,8 +3,8 @@
 //
 //   npx niddy map [--run <name>] [--dir <path>] [--json]
 //
-// Reads <dir>/runs/<run>/*.json (defaults: .niddy, the newest run) and prints, for each test,
-// the source files it touched.
+// Reads <dir>/runs/<run>/*.json (defaults: .niddy, the newest run) and prints, for each test
+// attempt, the source files it touched. A retried test has one record per attempt.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,35 +46,48 @@ function loadRun() {
     .readdirSync(path.join(dir, run))
     .filter((f) => f.endsWith('.json'))
     .map((f) => JSON.parse(fs.readFileSync(path.join(dir, run, f), 'utf8')))
-    .sort((a, b) => `${a.test.file} ${a.test.title}`.localeCompare(`${b.test.file} ${b.test.title}`));
+    .sort(
+      (a, b) =>
+        `${a.test.file} ${a.test.titlePath.join(' ')}`.localeCompare(`${b.test.file} ${b.test.titlePath.join(' ')}`) ||
+        a.test.project.localeCompare(b.test.project) ||
+        a.attempt.retry - b.attempt.retry,
+    );
   return { run, records };
 }
+
+/** One logical test, across its attempts. Schema 1 records have no test ID. */
+const testKey = (r) => r.test.id ?? `${r.test.project}|${r.test.file}|${r.test.titlePath.join(' › ')}`;
 
 function map() {
   const { run, records } = loadRun();
   if (rest.includes('--json')) {
-    const out = records.map((r) => ({ test: r.test, touched: r.touched, incomplete: r.incomplete }));
+    const out = records.map((r) => ({ test: r.test, attempt: r.attempt, touched: r.touched, incomplete: r.incomplete }));
     console.log(JSON.stringify(out, null, 2));
     return;
   }
 
   const files = new Set(records.flatMap((r) => r.touched));
-  console.log(`\nniddy map: run "${run}", ${records.length} tests, ${files.size} source files\n`);
+  const tests = new Set(records.map(testKey));
+  const attempts = records.length === tests.size ? '' : ` (${records.length} attempts)`;
+  console.log(`\nniddy map: run "${run}", ${tests.size} tests${attempts}, ${files.size} source files\n`);
   for (const r of records) {
+    const retried = r.attempt.retry > 0 || r.attempt.status !== 'passed';
+    const attempt = retried ? `  (retry ${r.attempt.retry}: ${r.attempt.status})` : '';
     const status = r.incomplete ? '  (incomplete: a page closed before its coverage was read)' : '';
-    console.log(`${r.test.file} › ${r.test.titlePath.join(' › ')}${status}`);
+    console.log(`${r.test.file} › ${r.test.titlePath.join(' › ')}${attempt}${status}`);
     for (const f of r.touched) console.log(`    ${f}${r.executed.includes(f) ? '' : '  (loaded only)'}`);
     if (r.touched.length === 0) console.log('    (no source files recorded)');
     if (r.errors?.length) console.log(`    errors: ${r.errors.join(' | ')}`);
   }
 
-  // The inverse view is the one selection will use: changed file -> tests to run.
+  // The inverse view is the one selection will use: changed file -> tests to run. A test counts
+  // once, whichever of its attempts touched the file.
   console.log('\nTests per source file:');
   for (const f of [...files].sort()) {
-    const n = records.filter((r) => r.touched.includes(f)).length;
+    const n = new Set(records.filter((r) => r.touched.includes(f)).map(testKey)).size;
     console.log(`    ${String(n).padStart(3)}  ${f}`);
   }
-  const incomplete = records.filter((r) => r.incomplete).length;
+  const incomplete = new Set(records.filter((r) => r.incomplete).map(testKey)).size;
   if (incomplete) console.log(`\n${incomplete} test(s) have incomplete coverage. Selection must always run them.`);
   console.log('');
 }

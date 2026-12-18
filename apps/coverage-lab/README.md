@@ -1,6 +1,8 @@
 # Coverage lab
 
-A small Vite app (a tackle shop) with ten Playwright tests whose answers are known. Each test moves through the app a different way: full-page navigation, client-side routes with lazy imports, a popup, an iframe, a web worker, a reload and a back navigation. `tests/expected.json` lists, by hand, the source files each test must run and must not run. `scripts/check.mjs` compares niddy's recordings against that list.
+A small Vite app (a tackle shop) with eleven Playwright tests whose answers are known. Ten move through the app a different way each: full-page navigation, client-side routes with lazy imports, a popup, an iframe, a web worker, a reload and a back navigation. The eleventh fails on its first attempt and passes on its retry, to prove every attempt gets its own record.
+
+`tests/expected.json` lists, by hand, the source files each test must run and must not run, and the status of each attempt. `scripts/check.mjs` compares niddy's recordings against that list, and compares each attempt's status, worker and earlier tests in the worker against Playwright's own JSON report.
 
 The lab exists so every change to the recorder can be checked against ground truth, not against itself.
 
@@ -9,19 +11,21 @@ The lab exists so every change to the recorder can be checked against ground tru
 ```sh
 npm install                       # from the repo root
 npx playwright install chromium   # or set CHROME_PATH to an installed Chrome
-npm test -w apps/coverage-lab     # one run with niddy's defaults; fails unless 10 of 10 are complete
+npm test -w apps/coverage-lab     # one run with niddy's defaults; fails unless 11 of 11 are complete
 npm run prove -w apps/coverage-lab  # three configurations side by side
 ```
 
 ## Results
 
-Playwright 1.66.1, Chrome for Testing 158, Vite 8, Linux, one worker:
+Playwright 1.66.1, Chromium 161 (headless shell), Vite 8, macOS, one worker:
 
 | Configuration | Complete recordings |
 | --- | --- |
-| `naive`: one coverage read at the end of each test | 7 of 10 |
-| `keep-render-document`: per-page snapshots, Chrome's RenderDocument left on | 6 of 10 |
-| `snapshot`: niddy's defaults, with `niddyChromiumArgs` | 10 of 10 |
+| `naive`: one coverage read at the end of each test | 8 of 11 |
+| `keep-render-document`: per-page snapshots, Chrome's RenderDocument left on | 7 of 11 |
+| `snapshot`: niddy's defaults, with `niddyChromiumArgs` | 11 of 11 |
+
+The retry test passes in all three configurations. On the ten navigation scenarios the results match the earlier run on Chrome for Testing 158 and Linux: 7, 6 and 10 of 10.
 
 ## What the runs showed
 
@@ -35,7 +39,7 @@ Playwright 1.66.1, Chrome for Testing 158, Vite 8, Linux, one worker:
 
 - Whether turning RenderDocument off changes how real apps behave.
 - Real apps: server-rendered Next.js pages, large Vite apps, monorepos.
-- Parallel workers and retries.
+- Parallel workers.
 - Cross-origin iframes, service workers and shared workers.
 - A popup the test closes with `popup.close()`. It's flagged `incomplete`, never silently dropped.
 - Firefox and WebKit. The coverage APIs are Chromium-only.

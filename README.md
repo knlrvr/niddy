@@ -43,19 +43,19 @@ Tests per source file:
 | --- | --- |
 | `packages/niddy` | The package: a Playwright fixture (`niddy/playwright`) and the `niddy` CLI. |
 | `apps/site` | niddy's website, and niddy's first real test suite. |
-| `apps/coverage-lab` | Ten navigation scenarios with hand-checked answers. Proves the recorder is complete. |
+| `apps/coverage-lab` | Ten navigation scenarios and a retried test, with hand-checked answers. Proves the recorder is complete. |
 
 Users will install only `packages/niddy`. The apps are how it's built and proven.
 
 ## Using it in your own suite
 
-See the [quickstart](apps/site/docs.html). In short: import `test` from `niddy/playwright`, launch Chromium with `niddyChromiumArgs`, build with source maps, run your tests, then `npx niddy map`.
+See the [quickstart](apps/site/docs.html). In short: import `test` from `niddy/playwright`, launch Chromium with `niddyChromiumArgs`, add `niddyGlobalSetup` to `globalSetup`, build with source maps, run your tests, then `npx niddy map`.
 
 ## Known limits
 
 - Chromium only. Coverage comes from the Chrome DevTools Protocol.
 - niddy turns off Chrome's RenderDocument feature during tests, because it discards a page's coverage on navigation.
-- Verified with one worker and no retries so far.
+- Verified with one worker so far. Retries are recorded: every attempt gets its own record.
 - Records source files only. Request bodies, cookies and storage are never recorded, and source code is never copied.
 
 ## License
