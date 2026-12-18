@@ -7,13 +7,17 @@ const keepRenderDocument = process.env.NIDDY_KEEP_RENDER_DOCUMENT === '1';
 // Playwright's own report of every attempt (status, worker, start time) is the ground truth that
 // scripts/check.mjs compares niddy's records against. Named like niddy's run folder.
 const runName = process.env.NIDDY_RUN ?? process.env.NIDDY_MODE ?? 'snapshot';
+// NIDDY_LAB_PARALLEL=1 runs every test in parallel on two workers (npm run prove:parallel).
+const parallel = process.env.NIDDY_LAB_PARALLEL === '1';
 
 export default defineConfig({
   testDir: 'tests',
   // Clears this run's records from earlier runs, so .niddy only holds the latest attempts.
   globalSetup: niddyGlobalSetup,
-  // One worker keeps the lab deterministic; parallel workers are a later experiment.
-  workers: 1,
+  // One worker keeps the default run deterministic. The parallel proof uses two, with every test
+  // free to land on either.
+  fullyParallel: parallel,
+  workers: parallel ? 2 : 1,
   // No retries, except in the one test that fails on purpose to prove retries are recorded.
   retries: 0,
   reporter: [['list'], ['json', { outputFile: `.niddy/playwright/${runName}.json` }]],

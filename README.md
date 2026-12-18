@@ -55,7 +55,7 @@ See the [quickstart](apps/site/docs.html). In short: import `test` from `niddy/p
 
 - Chromium only. Coverage comes from the Chrome DevTools Protocol.
 - niddy turns off Chrome's RenderDocument feature during tests, because it discards a page's coverage on navigation.
-- Verified with one worker so far. Retries are recorded: every attempt gets its own record.
+- Verified in the coverage lab with one worker and with two parallel workers. Retries are recorded: every attempt gets its own record.
 - Records source files only. Request bodies, cookies and storage are never recorded, and source code is never copied.
 
 ## License
