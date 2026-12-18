@@ -11,8 +11,8 @@
 //
 // Recording modes (NIDDY_MODE):
 //   snapshot  (default) raw CDP precise coverage on every page in the context, popups included,
-//             plus dedicated workers; snapshots at each navigation, before window.close(), and at
-//             the end of the test.
+//             plus dedicated workers and service workers; snapshots at each navigation, before
+//             window.close(), and at the end of the test.
 //   naive     page.coverage on the first page, read once at the end. Kept as a baseline.
 //   off       records nothing, for measuring overhead.
 //
@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { RECORD_SCHEMA, describeAttempt, describeTest, recordFileName } from './attempt.ts';
 import { runNameFromEnv } from './global-setup.ts';
 import { CoverageMapper, type ScriptCoverage } from './map-coverage.ts';
+import { ServiceWorkerRecorder } from './service-workers.ts';
 
 /** Launch arguments niddy needs. Chrome's RenderDocument discards a page's coverage on navigation. */
 export const niddyChromiumArgs = ['--disable-features=RenderDocument'];
@@ -178,8 +179,10 @@ class NaiveRecorder implements Recorder {
   }
 }
 
-async function installRecording(context: BrowserContext) {
+async function installRecording(context: BrowserContext, firstPage: Page) {
   const recorders = new Map<Page, Promise<Recorder>>();
+  // Service workers belong to the context, not to a page, so they get one recorder of their own.
+  const contextRecorders: Recorder[] = [];
   let pagesSeen = 0;
 
   const ensureRecorder = (page: Page): Promise<Recorder> | undefined => {
@@ -219,6 +222,13 @@ async function installRecording(context: BrowserContext) {
   };
 
   if (mode === 'snapshot') {
+    const serviceWorkers = new ServiceWorkerRecorder(context, firstPage);
+    await serviceWorkers.start().catch((e) => {
+      serviceWorkers.closedWithoutSnapshot = true;
+      serviceWorkers.errors.push(`service workers: ${(e as Error).message}`);
+    });
+    contextRecorders.push(serviceWorkers);
+
     // Pages that close themselves get one last snapshot first.
     await context.exposeBinding('__niddySnapshot', async ({ page }) => {
       const rec = await recorders.get(page);
@@ -237,7 +247,7 @@ async function installRecording(context: BrowserContext) {
   context.on('page', (page) => {
     if (ensureRecorder(page)) watchNavigations(page);
   });
-  return { recorders, ensureRecorder, watchNavigations };
+  return { recorders, contextRecorders, ensureRecorder, watchNavigations };
 }
 
 type NiddyOptions = {
@@ -272,7 +282,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
       niddyTestsInWorker.push(testInfo.testId);
       if (mode === 'off') return use();
       const root = process.cwd();
-      const { recorders, ensureRecorder, watchNavigations } = await installRecording(context);
+      const { recorders, contextRecorders, ensureRecorder, watchNavigations } = await installRecording(context, page);
       // The test's own page exists before the test body runs, so start recording it here.
       const first = ensureRecorder(page);
       if (first) {
@@ -287,7 +297,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
       let snapshotCount = 0;
       let incomplete = false;
 
-      for (const pending of recorders.values()) {
+      for (const pending of [...recorders.values(), ...contextRecorders.map((r) => Promise.resolve(r))]) {
         const rec = await pending;
         await rec.finish();
         for (const snap of rec.snapshots) mapper.addSnapshot(snap.scripts, sets);

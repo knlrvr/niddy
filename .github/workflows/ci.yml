@@ -34,7 +34,7 @@ jobs:
       - name: Site suite, recorded by niddy
         run: npm run demo
 
-      - name: Coverage lab (fails unless every scenario is recorded completely)
+      - name: Coverage lab (fails unless every scenario is recorded as expected)
         run: npm run lab
 
       - name: Coverage lab on two parallel workers, three runs in a row

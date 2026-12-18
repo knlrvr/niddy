@@ -1,4 +1,4 @@
-// Ten tests, each moving through the app a different way, plus one that fails on its first
+// Twelve tests, each moving through the app a different way, plus one that fails on its first
 // attempt so retries are recorded too. The assertions only check the UI; the real check is
 // scripts/check.mjs, which compares each test's recorded files with tests/expected.json.
 
@@ -55,6 +55,21 @@ test('same-origin iframe', async ({ page }) => {
 test('dedicated web worker: checkout tax', async ({ page }) => {
   await page.goto('/checkout.html');
   await expect(page.locator('#tax')).toHaveText('$6.86');
+});
+
+test('service worker answers a request with app code', async ({ page }) => {
+  await page.goto('/stock.html');
+  await expect(page.locator('#stock')).toHaveText('7');
+});
+
+// Stopping the service worker before the test ends throws away its coverage. niddy can't record
+// it, so it must flag the test incomplete rather than quietly leave the worker's files out.
+test('service worker stopped before the test ends', async ({ page }) => {
+  await page.goto('/stock.html');
+  await expect(page.locator('#stock')).toHaveText('7');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.stopAllWorkers');
 });
 
 test('reload after running a function', async ({ page }) => {

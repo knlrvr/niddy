@@ -1,5 +1,5 @@
 {
-  "_comment": "Ground truth from reading the app code. mustTouch: files whose code must run (executed or module-evaluated). mustExecute: files where a function must have been called. mustNotTouch: files that must not run. Note: the minifier inlines small functions called once (renderWidget, computeTax), so those files can show as module-evaluated rather than function-executed; mustExecute only lists functions that survive bundling. attempts: the status of each attempt in order (default: one attempt that passed).",
+  "_comment": "Ground truth from reading the app code. mustTouch: files whose code must run (executed or module-evaluated). mustExecute: files where a function must have been called. mustNotTouch: files that must not run. Note: the minifier inlines small functions called once (renderWidget, computeTax), so those files can show as module-evaluated rather than function-executed; mustExecute only lists functions that survive bundling. attempts: the status of each attempt in order (default: one attempt that passed). mustBeIncomplete: the recording must be flagged incomplete, because niddy can't read that coverage.",
   "home only": {
     "mustTouch": [
       "src/main.ts",
@@ -146,6 +146,59 @@
       "src/main.ts",
       "src/products.ts",
       "src/widget.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "service worker answers a request with app code": {
+    "mustTouch": [
+      "src/stock.ts",
+      "src/sw.ts",
+      "src/sw/stock.ts"
+    ],
+    "mustExecute": [
+      "src/stock.ts",
+      "src/sw.ts",
+      "src/sw/stock.ts"
+    ],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/components/header.ts",
+      "src/pages/home.ts",
+      "src/router.ts",
+      "src/pages/cart.ts",
+      "src/pages/about.ts",
+      "src/lib/price.ts",
+      "src/lib/promo.ts",
+      "src/products.ts",
+      "src/checkout.ts",
+      "src/help.ts",
+      "src/widget.ts",
+      "src/workers/tax-worker.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "service worker stopped before the test ends": {
+    "mustBeIncomplete": true,
+    "mustTouch": [
+      "src/stock.ts"
+    ],
+    "mustExecute": [
+      "src/stock.ts"
+    ],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/components/header.ts",
+      "src/pages/home.ts",
+      "src/router.ts",
+      "src/pages/cart.ts",
+      "src/pages/about.ts",
+      "src/lib/price.ts",
+      "src/lib/promo.ts",
+      "src/products.ts",
+      "src/checkout.ts",
+      "src/help.ts",
+      "src/widget.ts",
+      "src/workers/tax-worker.ts",
       "src/lib/unused.ts"
     ]
   },
