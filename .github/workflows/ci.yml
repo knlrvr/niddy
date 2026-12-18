@@ -26,6 +26,9 @@ jobs:
       - name: Type check (erasable syntax only, so Node can run the source directly)
         run: npm run typecheck
 
+      - name: Unit tests
+        run: npm run unit
+
       - run: npx playwright install --with-deps chromium
 
       - name: Site suite, recorded by niddy
