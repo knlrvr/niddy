@@ -1,4 +1,4 @@
-/* niddy site. One accent (indigo yarn), hairline rules, editorial serif headlines. */
+/* niddy site. One accent (rust-orange yarn), hairline rules, editorial serif headlines. */
 
 :root {
   --paper: #f6f7f9;
@@ -6,8 +6,8 @@
   --graphite: #5f6370;
   --rule: #dadde3;
   --unselected: #cfd3db;
-  --yarn: #3532e6;
-  --yarn-soft: #e9e9fd;
+  --yarn: #b8471a;
+  --yarn-soft: #fcece3;
   --miss: #d93f3f;
 
   --serif: 'Newsreader Variable', 'Iowan Old Style', Georgia, serif;
@@ -560,7 +560,7 @@ main > section + section {
 .report-rows dt {
   font-family: var(--mono);
   text-align: right;
-  color: #9fa0ff;
+  color: #ffab7a;
 }
 
 .report-rows dd {

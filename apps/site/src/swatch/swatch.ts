@@ -1,5 +1,5 @@
 // The hero swatch: each knit stitch is a test. Pick a changed file and the stitches for the tests
-// niddy would run turn indigo, like one colored row worked into a sweater.
+// niddy would run turn rust orange, like one colored row worked into a sweater.
 import { CHANGES, COLUMNS, SPECS, TOTAL, selectionFor, type Change } from './data';
 
 const SVG = 'http://www.w3.org/2000/svg';
