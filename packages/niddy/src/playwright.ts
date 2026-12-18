@@ -24,7 +24,7 @@
 import { test as base, expect, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CoverageMapper, type ScriptCoverage } from './map-coverage';
+import { CoverageMapper, type ScriptCoverage } from './map-coverage.ts';
 
 /** Launch arguments niddy needs. Chrome's RenderDocument discards a page's coverage on navigation. */
 export const niddyChromiumArgs = ['--disable-features=RenderDocument'];
@@ -55,8 +55,10 @@ class SnapshotRecorder implements Recorder {
   private attaching = new Set<Promise<void>>();
   private nextId = 1;
   private pending = new Map<number, (value: { result?: unknown; error?: unknown }) => void>();
+  private page: Page;
 
-  constructor(private page: Page) {
+  constructor(page: Page) {
+    this.page = page;
     page.on('close', () => {
       // A page that closes without a final snapshot loses whatever ran since the last one.
       if (this.lastReason !== 'window.close') this.closedWithoutSnapshot = true;
@@ -134,8 +136,11 @@ class NaiveRecorder implements Recorder {
   snapshots: { reason: string; scripts: ScriptCoverage[] }[] = [];
   errors: string[] = [];
   closedWithoutSnapshot = false;
+  private page: Page;
 
-  constructor(private page: Page) {}
+  constructor(page: Page) {
+    this.page = page;
+  }
 
   async start() {
     await this.page.coverage.startJSCoverage({ resetOnNavigation: false });

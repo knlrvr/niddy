@@ -8,6 +8,8 @@ niddy records which source files each Playwright test actually runs in the brows
 
 ## Try it
 
+You need Node 22.18 or later. niddy's TypeScript runs directly in Node, with no build step.
+
 ```sh
 git clone https://github.com/knlrvr/niddy.git
 cd niddy

@@ -5,3 +5,8 @@ test-results/
 playwright-report/
 *.log
 .DS_Store
+
+# plan outlines 
+TASKS.md
+NIDDY-DOC.md
+
