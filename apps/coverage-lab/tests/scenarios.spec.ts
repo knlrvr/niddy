@@ -1,5 +1,6 @@
-// Twelve tests, each moving through the app a different way, plus one that fails on its first
-// attempt so retries are recorded too. The assertions only check the UI; the real check is
+// Fourteen tests, each moving through the app a different way, plus one that fails on its first
+// attempt so retries are recorded too. Three more, with site isolation on, are in
+// site-isolation.spec.ts. The assertions only check the UI; the real check is
 // scripts/check.mjs, which compares each test's recorded files with tests/expected.json.
 
 import { test, expect } from 'niddy/playwright';
@@ -50,6 +51,16 @@ test('popup window that closes itself', async ({ page }) => {
 test('same-origin iframe', async ({ page }) => {
   await page.goto('/products.html');
   await expect(page.frameLocator('iframe').locator('#reel-of-week')).toBeVisible();
+});
+
+test('cross-origin iframe on the same site (another port)', async ({ page }) => {
+  await page.goto('/partners.html?frame=same-site');
+  await expect(page.frameLocator('iframe').locator('#half-day')).toHaveText('Half-day charter: $306');
+});
+
+test('cross-site iframe (shares the page process by default)', async ({ page }) => {
+  await page.goto('/partners.html?frame=cross-site');
+  await expect(page.frameLocator('iframe').locator('#half-day')).toHaveText('Half-day charter: $306');
 });
 
 test('dedicated web worker: checkout tax', async ({ page }) => {
