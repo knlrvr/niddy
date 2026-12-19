@@ -234,4 +234,79 @@ describe('CoverageMapper', () => {
 
     assert.deepEqual(sorted(sets.executed), ['src/first.ts', 'src/second.ts']);
   });
+  // Next.js serves .next/static/... at /_next/static/..., names each chunk's map apart from the
+  // chunk, and writes sources as Turbopack URLs rooted at the monorepo, not at the app.
+  describe('finding a bundle and its sources', () => {
+    /** Writes <root>/<diskPath> with a map whose sources are written as given, linked as `link` says. */
+    function writeRaw(
+      root: string,
+      diskPath: string,
+      lines: { code: string; source: string }[],
+      link: { mapName: string } | 'inline' | 'none',
+    ) {
+      const file = path.join(root, diskPath);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const gen = new SourceMapGenerator({ file: path.basename(file) });
+      lines.forEach((l, i) => gen.addMapping({ generated: { line: i + 1, column: 0 }, original: { line: 1, column: 0 }, source: l.source }));
+      let code = lines.map((l) => l.code).join('\n');
+      if (link === 'inline') {
+        code += `\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(gen.toString()).toString('base64')}`;
+      } else if (link === 'none') {
+        fs.writeFileSync(`${file}.map`, gen.toString());
+      } else {
+        code += `\n//# sourceMappingURL=${link.mapName}`;
+        fs.writeFileSync(path.join(path.dirname(file), link.mapName), gen.toString());
+      }
+      fs.writeFileSync(file, code);
+      return code;
+    }
+
+    function touched(appRoot: string, distDir: string, publicPath: string, url: string, code: string) {
+      const mapper = new CoverageMapper(path.join(appRoot, distDir), appRoot, 'src/', publicPath);
+      const sets = mapper.newFileSets();
+      mapper.addSnapshot([{ url, functions: [topLevel(code)] }], sets);
+      return { evaluated: sorted(sets.evaluated), unmapped: sorted(sets.unmappedScripts) };
+    }
+
+    test('a Next.js chunk: public path /_next/, a map named by sourceMappingURL, Turbopack sources from the monorepo root', () => {
+      const repo = projectRoot();
+      const app = path.join(repo, 'apps', 'shop');
+      fs.mkdirSync(path.join(app, 'src', 'components'), { recursive: true });
+      fs.writeFileSync(path.join(app, 'src', 'components', 'cart.tsx'), '');
+      const code = writeRaw(app, '.next/static/chunks/0abc.js', [
+        { code: 'var runtime = 1;', source: 'turbopack:///[turbopack]/browser/runtime/base/runtime-base.ts' },
+        { code: 'var next = 1;', source: 'turbopack:///[project]/node_modules/next/src/client/app-index.tsx' },
+        { code: 'var cart = 1;', source: 'turbopack:///[project]/apps/shop/src/components/cart.tsx' },
+      ], { mapName: '9xyz.js.map' });
+
+      const result = touched(app, '.next', '/_next/', `${ORIGIN}/_next/static/chunks/0abc.js`, code);
+      assert.deepEqual(result.evaluated, ['src/components/cart.tsx']);
+      assert.deepEqual(result.unmapped, []);
+    });
+
+    test('webpack sources (webpack://_N_E/./src/...) resolve from the app itself', () => {
+      const app = projectRoot();
+      fs.mkdirSync(path.join(app, 'src'), { recursive: true });
+      fs.writeFileSync(path.join(app, 'src', 'page.tsx'), '');
+      const code = writeRaw(app, '.next/static/chunks/page.js', [{ code: 'var page = 1;', source: 'webpack://_N_E/./src/page.tsx' }], 'none');
+
+      assert.deepEqual(touched(app, '.next', '/_next/', `${ORIGIN}/_next/static/chunks/page.js`, code).evaluated, ['src/page.tsx']);
+    });
+
+    test('an inline data: source map is read', () => {
+      const app = projectRoot();
+      const code = writeRaw(app, 'dist/assets/inline.js', [{ code: 'var a = 1;', source: '../../src/a.ts' }], 'inline');
+
+      assert.deepEqual(touched(app, 'dist', '/', `${ORIGIN}/assets/inline.js`, code).evaluated, ['src/a.ts']);
+    });
+
+    test('a script outside the public path is unmapped, not looked up elsewhere on disk', () => {
+      const app = projectRoot();
+      const code = writeRaw(app, '.next/static/chunks/x.js', [{ code: 'var x = 1;', source: '../../../src/x.ts' }], 'none');
+
+      const result = touched(app, '.next', '/_next/', `${ORIGIN}/static/chunks/x.js`, code);
+      assert.deepEqual(result.evaluated, []);
+      assert.deepEqual(result.unmapped, [`${ORIGIN}/static/chunks/x.js`]);
+    });
+  });
 });

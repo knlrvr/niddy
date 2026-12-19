@@ -43,6 +43,7 @@ Tests per source file:
 | --- | --- |
 | `packages/niddy` | The package: a Playwright fixture (`niddy/playwright`) and the `niddy` CLI. |
 | `apps/site` | niddy's website, and niddy's first real test suite. |
+| `apps/shop` | A Next.js storefront for a made-up tackle shop (App Router, Turbopack builds), with a Playwright suite and hand-checked answers for part of it. |
 | `apps/coverage-lab` | Nineteen navigation scenarios (service workers and cross-site iframes included) and a retried test, with hand-checked answers. Proves the recorder is complete, or says when it isn't. |
 
 Users will install only `packages/niddy`. The apps are how it's built and proven.
@@ -55,7 +56,8 @@ See the [quickstart](apps/site/docs.html). In short: import `test` from `niddy/p
 
 - Chromium only. Coverage comes from the Chrome DevTools Protocol.
 - niddy turns off Chrome's RenderDocument feature during tests, because it discards a page's coverage on navigation.
-- Verified in the coverage lab with one worker and with two parallel workers. Retries are recorded: every attempt gets its own record.
+- Verified in the coverage lab with one worker and with two parallel workers, and on a Next.js storefront built with Turbopack. Retries are recorded: every attempt gets its own record.
+- Records browser code only. Next.js server components never reach the browser, so they're never in a record.
 - Records source files only. Request bodies, cookies and storage are never recorded, and source code is never copied.
 
 ## License

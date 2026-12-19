@@ -336,9 +336,12 @@ async function installRecording(context: BrowserContext, firstPage: Page) {
   return { recorders, contextRecorders, ensureRecorder, watchNavigations };
 }
 
-type NiddyOptions = {
+/** niddy's test options. Pass to defineConfig<NiddyOptions>() to set them in `use` with types. */
+export type NiddyOptions = {
   /** Directory holding the built app and its source maps, relative to the working directory. */
   niddyDistDir: string;
+  /** URL path the dist directory is served at: '/' for Vite, '/_next/' for Next.js (with '.next'). */
+  niddyPublicPath: string;
   /** Where recordings are written, relative to the working directory. */
   niddyOutDir: string;
   /** Only source files under this repo-relative prefix are recorded. */
@@ -352,6 +355,7 @@ type NiddyWorkerFixtures = {
 
 export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWorkerFixtures>({
   niddyDistDir: ['dist', { option: true }],
+  niddyPublicPath: ['/', { option: true }],
   niddyOutDir: ['.niddy', { option: true }],
   niddySourcePrefix: ['src/', { option: true }],
   // A worker fixture lives as long as its worker process, so the list starts empty in every new
@@ -363,7 +367,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
     { scope: 'worker' },
   ],
   niddyCoverage: [
-    async ({ context, page, niddyDistDir, niddyOutDir, niddySourcePrefix, niddyTestsInWorker }, use, testInfo) => {
+    async ({ context, page, niddyDistDir, niddyPublicPath, niddyOutDir, niddySourcePrefix, niddyTestsInWorker }, use, testInfo) => {
       const earlierTestsInWorker = [...niddyTestsInWorker];
       niddyTestsInWorker.push(testInfo.testId);
       if (mode === 'off') return use();
@@ -377,7 +381,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
       }
       await use();
 
-      const mapper = new CoverageMapper(path.resolve(root, niddyDistDir), root, niddySourcePrefix);
+      const mapper = new CoverageMapper(path.resolve(root, niddyDistDir), root, niddySourcePrefix, niddyPublicPath);
       const sets = mapper.newFileSets();
       const errors: string[] = [];
       let snapshotCount = 0;

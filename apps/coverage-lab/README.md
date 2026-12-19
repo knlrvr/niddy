@@ -64,7 +64,7 @@ This only covers these two small Vite apps in the headless shell. It says nothin
 ## Not covered yet
 
 - Whether turning RenderDocument off changes how larger apps behave, or headed Chrome. The two suites here show no difference.
-- Real apps: server-rendered Next.js pages, large Vite apps, monorepos.
+- Large Vite apps and monorepos. The Next.js storefront in `apps/shop` is the first real framework.
 - Shared workers, and workers or iframes nested inside an out-of-process iframe.
 - Removing the navigation hold doesn't fail the lab reliably: the race it fixes is lost most often under load. The 20-repeat stress run above is the check.
 - A page closed some other way mid-test, such as by `context.close()` or a crash. It's flagged `incomplete`, never silently dropped.
