@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// niddy CLI. For now it has one job: show what the recorder saw.
+// niddy CLI.
 //
 //   npx niddy map [--run <name>] [--dir <path>] [--json]
+//     Reads <dir>/runs/<run>/*.json (defaults: .niddy, the newest run) and prints, for each test
+//     attempt, the source files it touched. A retried test has one record per attempt.
 //
-// Reads <dir>/runs/<run>/*.json (defaults: .niddy, the newest run) and prints, for each test
-// attempt, the source files it touched. A retried test has one record per attempt.
+//   npx niddy doctor [--config <file>] [--run <name>]
+//     Checks the project's niddy setup and the last run's records. See src/doctor.ts.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,6 +23,7 @@ function usage(code = 0) {
 
 Usage:
   npx niddy map [--run <name>] [--dir <path>] [--json]   show each test and the files it touched
+  npx niddy doctor [--config <file>] [--run <name>]      check the setup and the last run's records
   npx niddy help                                         show this message
 
 Recording happens in your tests: import { test, expect } from 'niddy/playwright'.`);
@@ -96,6 +99,11 @@ switch (command) {
   case 'map':
     map();
     break;
+  case 'doctor': {
+    const { runDoctor } = await import('../src/doctor.ts');
+    process.exitCode = runDoctor(rest);
+    break;
+  }
   case undefined:
   case 'help':
   case '--help':
