@@ -11,6 +11,7 @@ export function CheckoutForm() {
   const [errors, setErrors] = useState<string[]>([]);
   const [placed, setPlaced] = useState('');
   if (placed) return <p id="order-placed">{placed}</p>;
+  if (lines.length === 0) return <p id="checkout-empty">Your cart is empty. Add something before checking out.</p>;
   return (
     <form
       id="checkout"

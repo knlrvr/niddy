@@ -1,8 +1,16 @@
 {
   "_comment": "Ground truth from reading the app code, for browser code only: server components and src/lib/catalog.ts never ship to the browser, so they're never recorded. mustTouch: files whose code must run. mustExecute: files where a function must have run (Turbopack wraps every module in a function, so a module that ran counts as executed). mustNotTouch: files that must not run. Tests not listed here are only checked for a complete recording.",
   "home page shows the featured products": {
-    "mustTouch": ["src/components/cart-badge.tsx", "src/lib/cart-store.ts", "src/components/newsletter-form.tsx"],
-    "mustExecute": ["src/components/cart-badge.tsx", "src/lib/cart-store.ts", "src/components/newsletter-form.tsx"],
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/newsletter-form.tsx"
+    ],
+    "mustExecute": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/newsletter-form.tsx"
+    ],
     "mustNotTouch": [
       "src/components/product-grid.tsx",
       "src/components/add-to-cart.tsx",
@@ -26,7 +34,10 @@
       "src/components/product-grid.tsx",
       "src/lib/money.ts"
     ],
-    "mustExecute": ["src/components/product-grid.tsx", "src/lib/money.ts"],
+    "mustExecute": [
+      "src/components/product-grid.tsx",
+      "src/lib/money.ts"
+    ],
     "mustNotTouch": [
       "src/components/add-to-cart.tsx",
       "src/components/cart-view.tsx",
@@ -45,7 +56,10 @@
       "src/components/size-guide-button.tsx",
       "src/lib/size-guide.ts"
     ],
-    "mustExecute": ["src/components/size-guide-button.tsx", "src/lib/size-guide.ts"],
+    "mustExecute": [
+      "src/components/size-guide-button.tsx",
+      "src/lib/size-guide.ts"
+    ],
     "mustNotTouch": [
       "src/components/newsletter-form.tsx",
       "src/components/product-grid.tsx",
@@ -56,13 +70,36 @@
     ]
   },
   "a rod page has no size guide": {
-    "mustTouch": ["src/components/cart-badge.tsx", "src/lib/cart-store.ts", "src/components/add-to-cart.tsx", "src/components/quantity-stepper.tsx"],
-    "mustExecute": ["src/components/add-to-cart.tsx", "src/components/quantity-stepper.tsx"],
-    "mustNotTouch": ["src/components/size-guide-button.tsx", "src/lib/size-guide.ts", "src/components/product-grid.tsx", "src/lib/catalog.ts"]
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/add-to-cart.tsx",
+      "src/components/quantity-stepper.tsx"
+    ],
+    "mustExecute": [
+      "src/components/add-to-cart.tsx",
+      "src/components/quantity-stepper.tsx"
+    ],
+    "mustNotTouch": [
+      "src/components/size-guide-button.tsx",
+      "src/lib/size-guide.ts",
+      "src/components/product-grid.tsx",
+      "src/lib/catalog.ts"
+    ]
   },
   "cart totals ship free over $100": {
-    "mustTouch": ["src/components/cart-badge.tsx", "src/lib/cart-store.ts", "src/components/cart-view.tsx", "src/lib/totals.ts", "src/lib/money.ts"],
-    "mustExecute": ["src/components/cart-view.tsx", "src/lib/totals.ts", "src/lib/money.ts"],
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/cart-view.tsx",
+      "src/lib/totals.ts",
+      "src/lib/money.ts"
+    ],
+    "mustExecute": [
+      "src/components/cart-view.tsx",
+      "src/lib/totals.ts",
+      "src/lib/money.ts"
+    ],
     "mustNotTouch": [
       "src/components/add-to-cart.tsx",
       "src/components/checkout-form.tsx",
@@ -81,17 +118,45 @@
       "src/lib/money.ts",
       "src/lib/validate.ts"
     ],
-    "mustExecute": ["src/components/checkout-form.tsx", "src/lib/validate.ts", "src/lib/totals.ts"],
-    "mustNotTouch": ["src/components/add-to-cart.tsx", "src/components/product-grid.tsx", "src/components/account-tabs.tsx", "src/lib/catalog.ts"]
+    "mustExecute": [
+      "src/components/checkout-form.tsx",
+      "src/lib/validate.ts",
+      "src/lib/totals.ts"
+    ],
+    "mustNotTouch": [
+      "src/components/add-to-cart.tsx",
+      "src/components/product-grid.tsx",
+      "src/components/account-tabs.tsx",
+      "src/lib/catalog.ts"
+    ]
   },
   "the cart survives a full reload": {
-    "mustTouch": ["src/components/cart-badge.tsx", "src/lib/cart-store.ts", "src/components/add-to-cart.tsx", "src/components/quantity-stepper.tsx"],
-    "mustExecute": ["src/components/add-to-cart.tsx", "src/lib/cart-store.ts"],
-    "mustNotTouch": ["src/components/cart-view.tsx", "src/lib/totals.ts", "src/lib/money.ts", "src/lib/catalog.ts"]
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/add-to-cart.tsx",
+      "src/components/quantity-stepper.tsx"
+    ],
+    "mustExecute": [
+      "src/components/add-to-cart.tsx",
+      "src/lib/cart-store.ts"
+    ],
+    "mustNotTouch": [
+      "src/components/cart-view.tsx",
+      "src/lib/totals.ts",
+      "src/lib/money.ts",
+      "src/lib/catalog.ts"
+    ]
   },
   "account tabs switch between orders and settings": {
-    "mustTouch": ["src/components/cart-badge.tsx", "src/lib/cart-store.ts", "src/components/account-tabs.tsx"],
-    "mustExecute": ["src/components/account-tabs.tsx"],
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/account-tabs.tsx"
+    ],
+    "mustExecute": [
+      "src/components/account-tabs.tsx"
+    ],
     "mustNotTouch": [
       "src/components/newsletter-form.tsx",
       "src/components/product-grid.tsx",
@@ -100,6 +165,160 @@
       "src/components/checkout-form.tsx",
       "src/lib/money.ts",
       "src/lib/catalog.ts"
+    ]
+  },
+  "sign in as the test angler": {
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/login-form.tsx",
+      "src/components/account-tabs.tsx",
+      "src/components/sign-out-button.tsx"
+    ],
+    "mustExecute": [
+      "src/components/login-form.tsx",
+      "src/components/account-tabs.tsx"
+    ],
+    "mustNotTouch": [
+      "src/components/reorder-button.tsx",
+      "src/components/product-grid.tsx",
+      "src/lib/session.ts",
+      "src/lib/catalog.ts"
+    ]
+  },
+  "requesting a return gives a return number": {
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/returns-form.tsx",
+      "src/components/return-status.tsx",
+      "src/lib/returns.ts"
+    ],
+    "mustExecute": [
+      "src/components/returns-form.tsx",
+      "src/lib/returns.ts"
+    ],
+    "mustNotTouch": [
+      "src/lib/returns-store.ts",
+      "src/components/product-grid.tsx",
+      "src/components/checkout-form.tsx"
+    ]
+  },
+  "the return number shows its status": {
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/return-status.tsx"
+    ],
+    "mustExecute": [
+      "src/components/return-status.tsx"
+    ],
+    "mustNotTouch": [
+      "src/lib/returns-store.ts",
+      "src/components/product-grid.tsx"
+    ]
+  },
+  "the rods page matches the catalog API": {
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/product-grid.tsx",
+      "src/lib/money.ts"
+    ],
+    "mustExecute": [
+      "src/components/product-grid.tsx",
+      "src/lib/money.ts"
+    ],
+    "mustNotTouch": [
+      "src/lib/catalog.ts",
+      "src/components/add-to-cart.tsx",
+      "src/components/search-box.tsx"
+    ]
+  },
+  "planning a trip shows the high tides": {
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/trip-planner.tsx",
+      "src/components/tide-chart.tsx",
+      "src/lib/tides-model.ts"
+    ],
+    "mustExecute": [
+      "src/components/tide-chart.tsx",
+      "src/lib/tides-model.ts"
+    ],
+    "mustNotTouch": [
+      "src/components/product-grid.tsx",
+      "src/lib/money.ts"
+    ]
+  },
+  "the tide chart is not loaded until a trip is planned": {
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/trip-planner.tsx"
+    ],
+    "mustExecute": [
+      "src/components/trip-planner.tsx"
+    ],
+    "mustNotTouch": [
+      "src/components/tide-chart.tsx",
+      "src/lib/tides-model.ts"
+    ]
+  },
+  "moving a wishlist item to the cart": {
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/wishlist-view.tsx",
+      "src/lib/wishlist-store.ts",
+      "src/lib/local-list.ts",
+      "src/lib/money.ts"
+    ],
+    "mustExecute": [
+      "src/components/wishlist-view.tsx",
+      "src/lib/local-list.ts"
+    ],
+    "mustNotTouch": [
+      "src/components/wishlist-button.tsx",
+      "src/lib/compare-store.ts",
+      "src/components/add-to-cart.tsx"
+    ]
+  },
+  "a search in the URL matches names and descriptions": {
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/search-box.tsx",
+      "src/lib/search.ts",
+      "src/lib/money.ts"
+    ],
+    "mustExecute": [
+      "src/components/search-box.tsx",
+      "src/lib/search.ts"
+    ],
+    "mustNotTouch": [
+      "src/components/product-grid.tsx",
+      "src/lib/catalog.ts"
+    ]
+  },
+  "two products side by side": {
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/compare-toggle.tsx",
+      "src/components/compare-table.tsx",
+      "src/lib/compare-store.ts",
+      "src/lib/local-list.ts"
+    ],
+    "mustExecute": [
+      "src/components/compare-toggle.tsx",
+      "src/components/compare-table.tsx"
+    ],
+    "mustNotTouch": [
+      "src/lib/size-guide.ts",
+      "src/components/wishlist-view.tsx",
+      "src/components/cart-view.tsx"
     ]
   }
 }

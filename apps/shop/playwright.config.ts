@@ -24,6 +24,11 @@ export default defineConfig<NiddyOptions>({
       args: keepRenderDocument ? [] : niddyChromiumArgs,
     },
   },
+  projects: [
+    // Signs in once and saves the session to playwright/.auth/, for the tests that need an account.
+    { name: 'setup', testMatch: /.*\.setup\.ts/ },
+    { name: 'chromium', dependencies: ['setup'] },
+  ],
   webServer: {
     command: 'npx next start --port 4180',
     url: 'http://localhost:4180',

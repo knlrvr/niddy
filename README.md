@@ -43,7 +43,7 @@ Tests per source file:
 | --- | --- |
 | `packages/niddy` | The package: a Playwright fixture (`niddy/playwright`) and the `niddy` CLI. |
 | `apps/site` | niddy's website, and niddy's first real test suite. |
-| `apps/shop` | A Next.js storefront for a made-up tackle shop (App Router, Turbopack builds), with a Playwright suite and hand-checked answers for part of it. |
+| `apps/shop` | A Next.js storefront for a made-up tackle shop (App Router, Turbopack builds), 22 routes, 83 tests with a setup project, a serial group and `beforeAll`, and hand-checked answers for 17 of them. |
 | `apps/coverage-lab` | Nineteen navigation scenarios (service workers and cross-site iframes included) and a retried test, with hand-checked answers. Proves the recorder is complete, or says when it isn't. |
 
 Users will install only `packages/niddy`. The apps are how it's built and proven.
