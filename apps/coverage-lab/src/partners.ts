@@ -15,3 +15,9 @@ document.getElementById('partner-frame')!.append(frame);
 
 // Removes the frame without navigating the page, so its coverage can only be read before then.
 document.getElementById('hide-partners')!.addEventListener('click', () => frame.remove());
+
+// The help page from the other site, opened without an opener: Chrome gives it a process of its
+// own, so nothing it runs shows up in this page's coverage.
+document.getElementById('charter-help')!.addEventListener('click', () => {
+  window.open(`${hosts['cross-site']}/help.html`, 'charter-help', 'popup,noopener');
+});

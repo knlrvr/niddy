@@ -1,4 +1,4 @@
-// Fourteen tests, each moving through the app a different way, plus one that fails on its first
+// Sixteen tests, each moving through the app a different way, plus one that fails on its first
 // attempt so retries are recorded too. Three more, with site isolation on, are in
 // site-isolation.spec.ts. The assertions only check the UI; the real check is
 // scripts/check.mjs, which compares each test's recorded files with tests/expected.json.
@@ -46,6 +46,31 @@ test('popup window that closes itself', async ({ page }) => {
   const closed = popup.waitForEvent('close');
   await popup.click('#done');
   await closed;
+});
+
+test('popup the test closes with popup.close()', async ({ page }) => {
+  await page.goto('/');
+  const popupPromise = page.waitForEvent('popup');
+  await page.click('#help');
+  const popup = await popupPromise;
+  // Tide times load only on click, after the popup's first read, so only a read at close sees them.
+  await popup.click('#tide-times');
+  await expect(popup.locator('#tides')).toHaveText('Next high tide: 18:40');
+  await popup.close();
+  await expect(page.locator('#welcome')).toBeVisible();
+});
+
+// A cross-site popup without an opener runs in a process of its own, so only its own read before
+// popup.close() can see what it ran.
+test('cross-site popup in its own process, closed with popup.close()', async ({ page }) => {
+  await page.goto('/partners.html?frame=same-site');
+  const popupPromise = page.waitForEvent('popup');
+  await page.click('#charter-help');
+  const popup = await popupPromise;
+  await popup.click('#tide-times');
+  await expect(popup.locator('#tides')).toHaveText('Next high tide: 18:40');
+  await popup.close();
+  await expect(page.locator('#charter-help')).toBeVisible();
 });
 
 test('same-origin iframe', async ({ page }) => {

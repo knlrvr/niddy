@@ -12,7 +12,7 @@
 // Recording modes (NIDDY_MODE):
 //   snapshot  (default) raw CDP precise coverage on every page in the context, popups included,
 //             plus dedicated workers, service workers and out-of-process iframes; snapshots at each
-//             navigation, before window.close(), and at the end of the test.
+//             navigation, before window.close() and page.close(), and at the end of the test.
 //   naive     page.coverage on the first page, read once at the end. Kept as a baseline.
 //   off       records nothing, for measuring overhead.
 //
@@ -45,6 +45,8 @@ export const niddyGlobalSetup = fileURLToPath(
 );
 
 type Mode = 'snapshot' | 'naive' | 'off';
+/** Snapshot reasons taken just before a page closes: the page or its frames may close after them. */
+const closingReasons = new Set(['window.close', 'page.close']);
 const mode = (process.env.NIDDY_MODE ?? 'snapshot') as Mode;
 const runName = runNameFromEnv();
 
@@ -82,7 +84,7 @@ class SnapshotRecorder implements Recorder {
     this.page = page;
     page.on('close', () => {
       // A page that closes without a final snapshot loses whatever ran since the last one.
-      if (this.lastReason !== 'window.close') this.closedWithoutSnapshot = true;
+      if (!closingReasons.has(this.lastReason)) this.closedWithoutSnapshot = true;
     });
   }
 
@@ -142,7 +144,7 @@ class SnapshotRecorder implements Recorder {
       // A frame that goes away as its page navigates or closes was read just before, like the page.
       // Any other way (removed by script, or navigated to another site, which swaps its process)
       // loses whatever ran since the last read, so the recording is flagged.
-      const leaving = frame.lastRead?.startsWith('navigation-start') || frame.lastRead === 'window.close';
+      const leaving = frame.lastRead?.startsWith('navigation-start') || closingReasons.has(frame.lastRead ?? '');
       if (!leaving) {
         this.closedWithoutSnapshot = true;
         this.errors.push(`${frame.url ? `iframe ${frame.url}` : 'an out-of-process iframe'} closed before its last coverage was read`);
@@ -269,6 +271,16 @@ async function installRecording(context: BrowserContext, firstPage: Page) {
       // them, and starting coverage again resets that isolate's counters. Flush open recorders first.
       const others = [...recorders.values()];
       const flushed = Promise.all(others.map((p) => p.then((r) => r.snapshot('before-new-page'))));
+      // A page the test closes itself (popup.close(), page.close()) is read first. The page is
+      // Playwright's own client object, so wrapping its close covers every caller.
+      if (mode === 'snapshot') {
+        const close = page.close.bind(page);
+        page.close = async (options) => {
+          const pending = recorders.get(page);
+          if (pending && !page.isClosed()) await (await pending).snapshot('page.close');
+          return close(options);
+        };
+      }
       recorders.set(
         page,
         flushed
