@@ -116,6 +116,43 @@
       "src/lib/unused.ts"
     ]
   },
+  "popup the test closes with popup.close()": {
+    "mustTouch": [
+      "src/main.ts",
+      "src/help.ts",
+      "src/help/tides.ts"
+    ],
+    "mustExecute": [
+      "src/help.ts",
+      "src/help/tides.ts"
+    ],
+    "mustNotTouch": [
+      "src/pages/cart.ts",
+      "src/lib/price.ts",
+      "src/partners.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "cross-site popup in its own process, closed with popup.close()": {
+    "mustTouch": [
+      "src/partners.ts",
+      "src/partner.ts",
+      "src/partner/rates.ts",
+      "src/help.ts",
+      "src/help/tides.ts"
+    ],
+    "mustExecute": [
+      "src/partners.ts",
+      "src/help.ts",
+      "src/help/tides.ts"
+    ],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/pages/home.ts",
+      "src/products.ts",
+      "src/lib/unused.ts"
+    ]
+  },
   "same-origin iframe": {
     "mustTouch": [
       "src/products.ts",

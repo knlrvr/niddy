@@ -109,7 +109,7 @@ npx niddy map</code></pre>
             <li>Chromium only. Firefox and WebKit have no coverage API.</li>
             <li>Turning off RenderDocument means tests run in a slightly different Chrome than your users have. Compare your suite's results with and without it.</li>
             <li>Shared workers, and workers or frames nested inside a cross-site iframe, aren't recorded yet. A service worker the browser stops before the test ends, or a cross-site iframe your page removes, can't be fully read, so that test is marked incomplete.</li>
-            <li>A page your test closes with <code>page.close()</code> is marked incomplete rather than recorded. Pages that call <code>window.close()</code> are fine.</li>
+            <li>A page that closes mid-test some other way than <code>page.close()</code> or <code>window.close()</code>, such as a crash, is marked incomplete rather than recorded.</li>
             <li>Tested so far with Vite builds. Next.js and monorepos are next.</li>
           </ul>
         </section>

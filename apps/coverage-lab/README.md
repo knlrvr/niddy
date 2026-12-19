@@ -1,6 +1,6 @@
 # Coverage lab
 
-A small Vite app (a tackle shop) with eighteen Playwright tests whose answers are known. Seventeen move through the app a different way each: full-page navigation, client-side routes with lazy imports, a popup, same-origin, cross-origin and cross-site iframes, a web worker, a service worker, a reload and a back navigation. Two of them need coverage niddy can't read (a service worker stopped before the end, an iframe removed by the page), so the right answer is a recording flagged incomplete. The eighteenth test fails on its first attempt and passes on its retry, to prove every attempt gets its own record.
+A small Vite app (a tackle shop) with twenty Playwright tests whose answers are known. Nineteen move through the app a different way each: full-page navigation, client-side routes with lazy imports, popups that close themselves or that the test closes, same-origin, cross-origin and cross-site iframes, a web worker, a service worker, a reload and a back navigation. Two of them need coverage niddy can't read (a service worker stopped before the end, an iframe removed by the page), so the right answer is a recording flagged incomplete. The twentieth test fails on its first attempt and passes on its retry, to prove every attempt gets its own record.
 
 A second preview server on port 4175 serves the cross-origin frames: as `localhost:4175` (another origin, same site) and as `127.0.0.1:4175` (another site). `tests/site-isolation.spec.ts` runs its tests with `--site-per-process`, as desktop Chrome does, so the cross-site frame gets a process of its own.
 
@@ -13,7 +13,7 @@ The lab exists so every change to the recorder can be checked against ground tru
 ```sh
 npm install                       # from the repo root
 npx playwright install chromium   # or set CHROME_PATH to an installed Chrome
-npm test -w apps/coverage-lab     # one run with niddy's defaults; fails unless 18 of 18 match
+npm test -w apps/coverage-lab     # one run with niddy's defaults; fails unless 20 of 20 match
 npm run prove -w apps/coverage-lab  # three configurations side by side
 npm run prove:parallel -w apps/coverage-lab  # three runs with fullyParallel and two workers
 ```
@@ -24,11 +24,11 @@ Playwright 1.66.1, Chromium 161 (headless shell), Vite 8, macOS, one worker:
 
 | Configuration | Complete recordings |
 | --- | --- |
-| `naive`: one coverage read at the end of each test | 10 of 18 |
-| `keep-render-document`: per-page snapshots, Chrome's RenderDocument left on | 13 of 18 |
-| `snapshot`: niddy's defaults, with `niddyChromiumArgs` | 18 of 18 |
+| `naive`: one coverage read at the end of each test | 10 of 20 |
+| `keep-render-document`: per-page snapshots, Chrome's RenderDocument left on | 15 of 20 |
+| `snapshot`: niddy's defaults, with `niddyChromiumArgs` | 20 of 20 |
 
-With `fullyParallel: true` and two workers (`prove:parallel`), niddy's defaults record 18 of 18, three runs in a row. Each run counts only if Playwright's report shows both worker slots in use. In these runs the slots took 13 and 6, 6 and 13, and 13 and 6 attempts, and the retried test ran in a third worker process, which Playwright starts after a failure.
+With `fullyParallel: true` and two workers (`prove:parallel`), niddy's defaults record 20 of 20, three runs in a row. Each run counts only if Playwright's report shows both worker slots in use. In these runs the slots took 7 and 14, 14 and 7, and 14 and 7 attempts, and the retried test ran in a third worker process, which Playwright starts after a failure.
 
 The retry test passes in all three configurations. The naive configuration fails both service worker tests and all three out-of-process iframe tests: it never sees them, and doesn't flag the test either. Iframes that share the page's process pass in every configuration. On the original ten navigation scenarios the results match the earlier run on Chrome for Testing 158 and Linux: 7, 6 and 10 of 10.
 
@@ -43,11 +43,13 @@ The retry test passes in all three configurations. The naive configuration fails
 
 7. **Cross-site iframes share the page's process unless site isolation is on.** Under Playwright's default launch, a cross-origin or cross-site frame runs in the page's process, and the page's coverage already includes it. With `--site-per-process`, as in desktop Chrome, a cross-site frame is an out-of-process iframe: a V8 isolate of its own, which the page's coverage never includes. Without changes it was silently missed. niddy now attaches to each one paused, starts precise coverage before its scripts run, and reads it at every snapshot. A page's navigation tears the frame down as soon as the new document commits, which beat Playwright's request event 19 times in 20 on four workers. So once a page has an out-of-process iframe, niddy holds each main-frame document request in the browser until the frames are read: 20 of 20. A frame that goes away any other way (removed by script, or navigated to another site) after its last read flags the test incomplete.
 
+8. **A page the test closes is read first.** niddy wraps `close()` on each page it records, so `popup.close()` and `page.close()` read the page's coverage before Playwright closes it. A same-origin popup shares its opener's isolate, so the opener's reads already include what it ran; a cross-site popup opened with `noopener` runs in a process of its own, and only that read sees its code.
+
 ## Not covered yet
 
 - Whether turning RenderDocument off changes how real apps behave.
 - Real apps: server-rendered Next.js pages, large Vite apps, monorepos.
 - Shared workers, and workers or iframes nested inside an out-of-process iframe.
 - Removing the navigation hold doesn't fail the lab reliably: the race it fixes is lost most often under load. The 20-repeat stress run above is the check.
-- A popup the test closes with `popup.close()`. It's flagged `incomplete`, never silently dropped.
+- A page closed some other way mid-test, such as by `context.close()` or a crash. It's flagged `incomplete`, never silently dropped.
 - Firefox and WebKit. The coverage APIs are Chromium-only.
