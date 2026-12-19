@@ -4,7 +4,7 @@ A small Vite app (a tackle shop) with twenty Playwright tests whose answers are 
 
 A second preview server on port 4175 serves the cross-origin frames: as `localhost:4175` (another origin, same site) and as `127.0.0.1:4175` (another site). `tests/site-isolation.spec.ts` runs its tests with `--site-per-process`, as desktop Chrome does, so the cross-site frame gets a process of its own.
 
-`tests/expected.json` lists, by hand, the source files each test must run and must not run, and the status of each attempt. `scripts/check.mjs` compares niddy's recordings against that list, and compares each attempt's status, worker and earlier tests in the worker against Playwright's own JSON report.
+`tests/expected.json` lists, by hand, the source files each test must run and must not run, and the status of each attempt. Each test waits for whatever its must-run files put on the page: otherwise, on a slow machine, the test can end before that code runs, and a recording without it is right. `scripts/check.mjs` compares niddy's recordings against that list, and compares each attempt's status, worker and earlier tests in the worker against Playwright's own JSON report.
 
 The lab exists so every change to the recorder can be checked against ground truth, not against itself.
 

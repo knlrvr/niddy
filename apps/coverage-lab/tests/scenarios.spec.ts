@@ -15,12 +15,16 @@ test('full-page navigation: home to products', async ({ page }) => {
   await expect(page.locator('#welcome')).toBeVisible();
   await page.click('#nav-products');
   await expect(page.locator('#product-list li')).toHaveCount(3);
+  // The products page's iframe runs src/widget.ts, which the expected answer needs. Without this,
+  // the test can end before the iframe has run anything.
+  await expect(page.frameLocator('iframe').locator('#reel-of-week')).toBeVisible();
 });
 
 test('three hops: home, products, checkout', async ({ page }) => {
   await page.goto('/');
   await page.click('#nav-products');
   await expect(page.locator('#product-list li')).toHaveCount(3);
+  await expect(page.frameLocator('iframe').locator('#reel-of-week')).toBeVisible();
   await page.click('#nav-checkout');
   await expect(page.locator('#tax')).toHaveText('$6.86');
 });
