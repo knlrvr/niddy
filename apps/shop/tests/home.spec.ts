@@ -19,3 +19,16 @@ test('newsletter accepts a good email', async ({ page }) => {
   await page.click('#newsletter button');
   await expect(page.locator('#newsletter-message')).toHaveText('Thanks! Tide reports go to angler@example.com.');
 });
+
+test('a featured product opens its page', async ({ page }) => {
+  await page.goto('/');
+  await page.click('#featured >> text=Baitcaster MB');
+  await expect(page.locator('#product-name')).toHaveText('Baitcaster MB');
+  await expect(page.locator('#product-price')).toContainText('$119.00');
+});
+
+test('the footer links to the FAQ', async ({ page }) => {
+  await page.goto('/');
+  await page.click('#foot-faq');
+  await expect(page.locator('h1')).toHaveText('Questions');
+});

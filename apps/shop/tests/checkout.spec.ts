@@ -21,3 +21,8 @@ test('checkout from the cart places an order and empties the cart', async ({ pag
   await expect(page.locator('#order-placed')).toHaveText('Order placed for Rae: $14.50.');
   await expect(page.locator('#cart-count')).toHaveText('(0)');
 });
+
+test('checkout with an empty cart sends you shopping', async ({ page }) => {
+  await page.goto('/checkout');
+  await expect(page.locator('#checkout-empty')).toBeVisible();
+});

@@ -1,5 +1,5 @@
 import { test, expect } from 'niddy/playwright';
-import { seedCart, spoon, surfRod } from './helpers';
+import { addToCartFrom, seedCart, spoon, surfRod } from './helpers';
 
 test('add to cart updates the header badge', async ({ page }) => {
   await page.goto('/p/river-rod-7');
@@ -39,4 +39,13 @@ test('the cart survives a full reload', async ({ page }) => {
   await expect(page.locator('#cart-count')).toHaveText('(1)');
   await page.reload();
   await expect(page.locator('#cart-count')).toHaveText('(1)');
+});
+
+test('two products add up, with shipping under $100', async ({ page }) => {
+  await addToCartFrom(page, 'silver-spoon', 2);
+  await addToCartFrom(page, 'braid-20');
+  await page.click('#nav-cart');
+  await expect(page.locator('#cart-lines li')).toHaveCount(2);
+  await expect(page.locator('#subtotal')).toHaveText('$36.00');
+  await expect(page.locator('#total')).toHaveText('$44.50');
 });
