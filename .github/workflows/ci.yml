@@ -45,6 +45,12 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: '1'
 
+      # The coverage lab is left out: two of its tests are incomplete by design.
+      - name: niddy doctor on the site and the storefront
+        run: |
+          cd apps/site && npx niddy doctor
+          cd ../shop && npx niddy doctor
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

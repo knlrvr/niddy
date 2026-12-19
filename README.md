@@ -50,7 +50,7 @@ Users will install only `packages/niddy`. The apps are how it's built and proven
 
 ## Using it in your own suite
 
-See the [quickstart](apps/site/docs.html). In short: import `test` from `niddy/playwright`, launch Chromium with `niddyChromiumArgs`, add `niddyGlobalSetup` to `globalSetup`, build with source maps, run your tests, then `npx niddy map`.
+See the [quickstart](apps/site/docs.html). In short: import `test` from `niddy/playwright`, launch Chromium with `niddyChromiumArgs`, add `niddyGlobalSetup` to `globalSetup`, build with source maps, run your tests, then `npx niddy doctor` to check the setup and see how many tests were recorded, and `npx niddy map`.
 
 ## Known limits
 

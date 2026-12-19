@@ -95,9 +95,10 @@ export default defineConfig({ build: { sourcemap: true } });</code></pre>
           </li>
           <li>
             <h2>Run your tests and read the map</h2>
-            <p>Each test writes a small JSON file to <code>.niddy/</code>. The map lists every test with the files it ran, then every file with how many tests ran it.</p>
+            <p>Each test writes a small JSON file to <code>.niddy/</code>. The doctor checks your setup and says how many tests were recorded; it exits with an error if any weren't. The map lists every test with the files it ran, then every file with how many tests ran it.</p>
             <div class="code" data-copy-root>
               <pre><code data-copy-text>npx playwright test
+npx niddy doctor
 npx niddy map</code></pre>
               <button class="code-copy" type="button" data-copy-button>Copy</button>
             </div>

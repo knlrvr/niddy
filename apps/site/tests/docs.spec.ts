@@ -16,5 +16,5 @@ test('each quickstart code block copies its own text', async ({ page, context })
   const step = page.locator('.docs-steps > li').filter({ hasText: 'Run your tests and read the map' });
   await step.getByRole('button', { name: 'Copy' }).click();
   await expect(step.getByRole('button', { name: 'Copied' })).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('npx playwright test\nnpx niddy map');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('npx playwright test\nnpx niddy doctor\nnpx niddy map');
 });
