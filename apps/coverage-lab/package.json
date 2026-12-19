@@ -7,7 +7,8 @@
     "build": "vite build",
     "test": "vite build && playwright test && node scripts/check.mjs",
     "prove": "vite build && rm -rf .niddy && (NIDDY_MODE=naive playwright test; NIDDY_RUN=keep-render-document NIDDY_KEEP_RENDER_DOCUMENT=1 playwright test; playwright test; true) && node scripts/check.mjs --compare",
-    "prove:parallel": "vite build && node scripts/prove-parallel.mjs"
+    "prove:parallel": "vite build && node scripts/prove-parallel.mjs",
+    "compare:render-document": "node scripts/render-document.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

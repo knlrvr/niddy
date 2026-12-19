@@ -16,6 +16,7 @@ npx playwright install chromium   # or set CHROME_PATH to an installed Chrome
 npm test -w apps/coverage-lab     # one run with niddy's defaults; fails unless 20 of 20 match
 npm run prove -w apps/coverage-lab  # three configurations side by side
 npm run prove:parallel -w apps/coverage-lab  # three runs with fullyParallel and two workers
+npm run compare:render-document -w apps/coverage-lab  # site and lab suites, RenderDocument off and on
 ```
 
 ## Results
@@ -45,9 +46,24 @@ The retry test passes in all three configurations. The naive configuration fails
 
 8. **A page the test closes is read first.** niddy wraps `close()` on each page it records, so `popup.close()` and `page.close()` read the page's coverage before Playwright closes it. A same-origin popup shares its opener's isolate, so the opener's reads already include what it ran; a cross-site popup opened with `noopener` runs in a process of its own, and only that read sees its code.
 
+## Does turning off RenderDocument change app behavior?
+
+niddy needs Chrome's RenderDocument feature off, so tests run in a slightly different Chrome than users have. `compare:render-document` runs the site suite and this lab's suite three times with `niddyChromiumArgs` and three times without, and compares Playwright's own result for every test (not niddy's coverage). It writes `.niddy/render-document.md`, and exits 1 if any test differs.
+
+Chrome 161.0.8219.4 (headless shell), Playwright 1.66.1, macOS 27.3 on arm64:
+
+| Suite | Tests | Same result, off and on |
+| --- | --- | --- |
+| site | 13 | 13 |
+| lab | 20 | 20 |
+
+No test behaved differently. The retried lab test failed then passed in every round of both configurations, as designed. The switch did take effect: with RenderDocument on, the site's "quickstart is one click from the landing page, and back" test loses `src/docs.ts` from its record.
+
+This only covers these two small Vite apps in the headless shell. It says nothing yet about larger apps or headed Chrome; the storefront is the next place to run it.
+
 ## Not covered yet
 
-- Whether turning RenderDocument off changes how real apps behave.
+- Whether turning RenderDocument off changes how larger apps behave, or headed Chrome. The two suites here show no difference.
 - Real apps: server-rendered Next.js pages, large Vite apps, monorepos.
 - Shared workers, and workers or iframes nested inside an out-of-process iframe.
 - Removing the navigation hold doesn't fail the lab reliably: the race it fixes is lost most often under load. The 20-repeat stress run above is the check.

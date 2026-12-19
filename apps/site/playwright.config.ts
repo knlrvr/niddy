@@ -1,6 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 import { niddyChromiumArgs, niddyGlobalSetup } from 'niddy/playwright';
 
+// NIDDY_KEEP_RENDER_DOCUMENT=1 leaves Chrome's RenderDocument feature on, to compare the suite's
+// results with and without niddy's launch argument (see the coverage lab's compare:render-document).
+const keepRenderDocument = process.env.NIDDY_KEEP_RENDER_DOCUMENT === '1';
+
 export default defineConfig({
   testDir: 'tests',
   // Clears this run's records from earlier runs, so .niddy only holds the latest attempts.
@@ -14,7 +18,7 @@ export default defineConfig({
     launchOptions: {
       // CHROME_PATH lets you use an installed Chrome when Playwright's download isn't available.
       ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
-      args: niddyChromiumArgs,
+      args: keepRenderDocument ? [] : niddyChromiumArgs,
     },
   },
   webServer: {
