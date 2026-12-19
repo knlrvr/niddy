@@ -1,0 +1,105 @@
+{
+  "_comment": "Ground truth from reading the app code, for browser code only: server components and src/lib/catalog.ts never ship to the browser, so they're never recorded. mustTouch: files whose code must run. mustExecute: files where a function must have run (Turbopack wraps every module in a function, so a module that ran counts as executed). mustNotTouch: files that must not run. Tests not listed here are only checked for a complete recording.",
+  "home page shows the featured products": {
+    "mustTouch": ["src/components/cart-badge.tsx", "src/lib/cart-store.ts", "src/components/newsletter-form.tsx"],
+    "mustExecute": ["src/components/cart-badge.tsx", "src/lib/cart-store.ts", "src/components/newsletter-form.tsx"],
+    "mustNotTouch": [
+      "src/components/product-grid.tsx",
+      "src/components/add-to-cart.tsx",
+      "src/components/quantity-stepper.tsx",
+      "src/components/size-guide-button.tsx",
+      "src/lib/size-guide.ts",
+      "src/components/cart-view.tsx",
+      "src/components/checkout-form.tsx",
+      "src/components/account-tabs.tsx",
+      "src/lib/money.ts",
+      "src/lib/totals.ts",
+      "src/lib/validate.ts",
+      "src/lib/catalog.ts"
+    ]
+  },
+  "header link opens a category, client-side": {
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/newsletter-form.tsx",
+      "src/components/product-grid.tsx",
+      "src/lib/money.ts"
+    ],
+    "mustExecute": ["src/components/product-grid.tsx", "src/lib/money.ts"],
+    "mustNotTouch": [
+      "src/components/add-to-cart.tsx",
+      "src/components/cart-view.tsx",
+      "src/components/checkout-form.tsx",
+      "src/components/account-tabs.tsx",
+      "src/lib/totals.ts",
+      "src/lib/catalog.ts"
+    ]
+  },
+  "reel size guide loads its code on click": {
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/add-to-cart.tsx",
+      "src/components/quantity-stepper.tsx",
+      "src/components/size-guide-button.tsx",
+      "src/lib/size-guide.ts"
+    ],
+    "mustExecute": ["src/components/size-guide-button.tsx", "src/lib/size-guide.ts"],
+    "mustNotTouch": [
+      "src/components/newsletter-form.tsx",
+      "src/components/product-grid.tsx",
+      "src/components/cart-view.tsx",
+      "src/components/checkout-form.tsx",
+      "src/lib/money.ts",
+      "src/lib/catalog.ts"
+    ]
+  },
+  "a rod page has no size guide": {
+    "mustTouch": ["src/components/cart-badge.tsx", "src/lib/cart-store.ts", "src/components/add-to-cart.tsx", "src/components/quantity-stepper.tsx"],
+    "mustExecute": ["src/components/add-to-cart.tsx", "src/components/quantity-stepper.tsx"],
+    "mustNotTouch": ["src/components/size-guide-button.tsx", "src/lib/size-guide.ts", "src/components/product-grid.tsx", "src/lib/catalog.ts"]
+  },
+  "cart totals ship free over $100": {
+    "mustTouch": ["src/components/cart-badge.tsx", "src/lib/cart-store.ts", "src/components/cart-view.tsx", "src/lib/totals.ts", "src/lib/money.ts"],
+    "mustExecute": ["src/components/cart-view.tsx", "src/lib/totals.ts", "src/lib/money.ts"],
+    "mustNotTouch": [
+      "src/components/add-to-cart.tsx",
+      "src/components/checkout-form.tsx",
+      "src/lib/validate.ts",
+      "src/components/newsletter-form.tsx",
+      "src/lib/catalog.ts"
+    ]
+  },
+  "checkout from the cart places an order and empties the cart": {
+    "mustTouch": [
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts",
+      "src/components/cart-view.tsx",
+      "src/components/checkout-form.tsx",
+      "src/lib/totals.ts",
+      "src/lib/money.ts",
+      "src/lib/validate.ts"
+    ],
+    "mustExecute": ["src/components/checkout-form.tsx", "src/lib/validate.ts", "src/lib/totals.ts"],
+    "mustNotTouch": ["src/components/add-to-cart.tsx", "src/components/product-grid.tsx", "src/components/account-tabs.tsx", "src/lib/catalog.ts"]
+  },
+  "the cart survives a full reload": {
+    "mustTouch": ["src/components/cart-badge.tsx", "src/lib/cart-store.ts", "src/components/add-to-cart.tsx", "src/components/quantity-stepper.tsx"],
+    "mustExecute": ["src/components/add-to-cart.tsx", "src/lib/cart-store.ts"],
+    "mustNotTouch": ["src/components/cart-view.tsx", "src/lib/totals.ts", "src/lib/money.ts", "src/lib/catalog.ts"]
+  },
+  "account tabs switch between orders and settings": {
+    "mustTouch": ["src/components/cart-badge.tsx", "src/lib/cart-store.ts", "src/components/account-tabs.tsx"],
+    "mustExecute": ["src/components/account-tabs.tsx"],
+    "mustNotTouch": [
+      "src/components/newsletter-form.tsx",
+      "src/components/product-grid.tsx",
+      "src/components/add-to-cart.tsx",
+      "src/components/cart-view.tsx",
+      "src/components/checkout-form.tsx",
+      "src/lib/money.ts",
+      "src/lib/catalog.ts"
+    ]
+  }
+}

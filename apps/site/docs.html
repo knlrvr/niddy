@@ -86,6 +86,7 @@ export default defineConfig({
           <li>
             <h2>Build with source maps</h2>
             <p>niddy maps the bundled code the browser ran back to your files. It reads source maps from <code>dist/</code> by default.</p>
+            <p>Using Next.js? Set <code>productionBrowserSourceMaps: true</code> in <code>next.config</code>, and add <code>niddyDistDir: '.next'</code> and <code>niddyPublicPath: '/_next/'</code> to Playwright's <code>use</code>. For types, import <code>NiddyOptions</code> and call <code>defineConfig&lt;NiddyOptions&gt;()</code>.</p>
             <div class="code" data-copy-root>
               <pre><code data-copy-text>// vite.config.ts
 export default defineConfig({ build: { sourcemap: true } });</code></pre>
@@ -110,7 +111,7 @@ npx niddy map</code></pre>
             <li>Turning off RenderDocument means tests run in a slightly different Chrome than your users have. Compare your suite's results with and without it. niddy's own two suites show no difference.</li>
             <li>Shared workers, and workers or frames nested inside a cross-site iframe, aren't recorded yet. A service worker the browser stops before the test ends, or a cross-site iframe your page removes, can't be fully read, so that test is marked incomplete.</li>
             <li>A page that closes mid-test some other way than <code>page.close()</code> or <code>window.close()</code>, such as a crash, is marked incomplete rather than recorded.</li>
-            <li>Tested so far with Vite builds. Next.js and monorepos are next.</li>
+            <li>Tested so far with Vite builds and a Next.js App Router storefront built with Turbopack. Monorepos are next. Server components never reach the browser, so they're never recorded.</li>
           </ul>
         </section>
       </main>

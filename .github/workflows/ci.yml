@@ -40,6 +40,11 @@ jobs:
       - name: Coverage lab on two parallel workers, three runs in a row
         run: npm run prove:parallel -w apps/coverage-lab
 
+      - name: Next.js storefront (fails unless every test is recorded and the checked ones match)
+        run: npm run shop
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
