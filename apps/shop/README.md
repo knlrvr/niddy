@@ -26,6 +26,21 @@ npm test -w apps/shop             # build, run the suite, check every recording
 
 `scripts/check.mjs` fails unless every attempt in Playwright's report has a complete recording with at least one source file, and every test in `tests/expected.json` ran exactly the files listed there. The expected answers cover browser code only: server components and `src/lib/catalog.ts` never reach the browser.
 
+## Overhead
+
+```sh
+npm run overhead -w apps/shop     # build, one warm-up, then 5 runs off and 5 on, alternating
+```
+
+It writes `.niddy/overhead.md` with the median and range of the suite's wall time and the summed test time. Pass a number to change the run count. On an M-series Mac (10 CPUs, Chrome 161, Node 26), 83 attempts per run:
+
+| Measure | Off | On | Overhead |
+| --- | --- | --- | --- |
+| Suite wall time | 5.81 s (5.69 to 5.82) | 8.49 s (8.44 to 8.55) | +46% |
+| Total test time | 20.23 s (19.47 to 20.36) | 33.22 s (32.70 to 33.95) | +64% |
+
+Timing the recorder's phases in one run put about 11 of the 13 extra seconds in mapping coverage to source files at the end of each test. Each test reads and parses the Next source maps again, so the cost isn't the recording itself.
+
 ## What Next.js needed from niddy
 
 - **Where the chunks are.** Next serves `.next/static/...` at `/_next/static/...`, so the config sets `niddyDistDir: '.next'` and `niddyPublicPath: '/_next/'`.
