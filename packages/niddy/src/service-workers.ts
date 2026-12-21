@@ -63,12 +63,10 @@ export class ServiceWorkerRecorder {
     const browser = this.context.browser();
     if (!browser) return;
     // Service workers from every context in the browser can attach; only this test's count.
-    const pageSession = await this.context.newCDPSession(this.page);
-    const { targetInfo } = (await pageSession.send('Target.getTargetInfo')) as { targetInfo: { browserContextId?: string } };
-    await pageSession.detach();
-    this.contextId = targetInfo.browserContextId;
+    const [session, contextId] = await Promise.all([browser.newBrowserCDPSession(), this.findContextId()]);
+    this.session = session;
+    this.contextId = contextId;
 
-    const session = (this.session = await browser.newBrowserCDPSession());
     session.on('Target.receivedMessageFromTarget', (e: { message: string }) => {
       const msg = JSON.parse(e.message) as { id?: number } & Reply;
       if (msg.id !== undefined && this.pending.has(msg.id)) {
@@ -84,6 +82,13 @@ export class ServiceWorkerRecorder {
     });
     // Reports existing targets too, then every new one.
     await session.send('Target.setDiscoverTargets', { discover: true, filter: [{ type: 'service_worker' }] });
+  }
+
+  private async findContextId(): Promise<string | undefined> {
+    const pageSession = await this.context.newCDPSession(this.page);
+    const { targetInfo } = (await pageSession.send('Target.getTargetInfo')) as { targetInfo: { browserContextId?: string } };
+    await pageSession.detach();
+    return targetInfo.browserContextId;
   }
 
   private async attach(target: TargetInfo): Promise<void> {

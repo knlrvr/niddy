@@ -234,6 +234,50 @@ describe('CoverageMapper', () => {
 
     assert.deepEqual(sorted(sets.executed), ['src/first.ts', 'src/second.ts']);
   });
+  // One mapper serves every test in a worker, and the app can be rebuilt while the worker is alive.
+  describe('a mapper kept across tests', () => {
+    function evaluated(mapper: CoverageMapper, url: string, code: string) {
+      const sets = mapper.newFileSets();
+      mapper.addSnapshot([{ url, functions: [topLevel(code)] }], sets);
+      return { files: sorted(sets.evaluated), unmapped: sorted(sets.unmappedScripts) };
+    }
+
+    test('reads an unchanged map once', (t) => {
+      const root = projectRoot();
+      const { url, code } = writeBundle(root, '/assets/app.js', [{ code: 'var a = 1;', source: 'src/a.ts' }]);
+      const mapper = new CoverageMapper(path.join(root, 'dist'), root);
+      const read = t.mock.method(fs, 'readFileSync');
+      assert.deepEqual(evaluated(mapper, url, code).files, ['src/a.ts']);
+      assert.equal(read.mock.callCount(), 2, 'the bundle and its map');
+      assert.deepEqual(evaluated(mapper, url, code).files, ['src/a.ts']);
+      assert.equal(read.mock.callCount(), 2, 'nothing read again');
+    });
+
+    test('reads a map again when only the map changed', () => {
+      const root = projectRoot();
+      const { url, code } = writeBundle(root, '/assets/app.js', [{ code: 'var a = 1;', source: 'src/a.ts' }]);
+      const mapper = new CoverageMapper(path.join(root, 'dist'), root);
+      assert.deepEqual(evaluated(mapper, url, code).files, ['src/a.ts']);
+
+      // Same code and a map of the same size; only the modification time tells them apart.
+      const mapFile = path.join(root, 'dist', 'assets', 'app.js.map');
+      fs.writeFileSync(mapFile, fs.readFileSync(mapFile, 'utf8').replace('src/a.ts', 'src/b.ts'));
+      fs.utimesSync(mapFile, new Date(), new Date(Date.now() + 5000));
+      assert.deepEqual(evaluated(mapper, url, code).files, ['src/b.ts']);
+    });
+
+    test('finds a map that was missing the first time', () => {
+      const root = projectRoot();
+      const lines = [{ code: 'var a = 1;', source: 'src/a.ts' }];
+      const { url, code } = writeBundle(root, '/assets/app.js', lines, { withMap: false });
+      const mapper = new CoverageMapper(path.join(root, 'dist'), root);
+      assert.deepEqual(evaluated(mapper, url, code), { files: [], unmapped: [url] });
+
+      writeBundle(root, '/assets/app.js', lines);
+      assert.deepEqual(evaluated(mapper, url, code), { files: ['src/a.ts'], unmapped: [] });
+    });
+  });
+
   // Next.js serves .next/static/... at /_next/static/..., names each chunk's map apart from the
   // chunk, and writes sources as Turbopack URLs rooted at the monorepo, not at the app.
   describe('finding a bundle and its sources', () => {

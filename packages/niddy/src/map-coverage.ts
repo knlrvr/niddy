@@ -15,10 +15,17 @@ export type ScriptCoverage = { url: string; functions: FunctionCoverage[] };
 
 type LoadedScript = { length: number; mappings: { offset: number; source: string }[] } | null;
 
+/** A loaded script, and the state of the files it was read from. */
+type CacheEntry = { loaded: LoadedScript; stamps: Map<string, string> };
+
 export type FileSets = { executed: Set<string>; evaluated: Set<string>; unmappedScripts: Set<string> };
 
+/**
+ * Maps coverage for one build directory. Reading a source map is the slow part, so keep one mapper
+ * for many tests: each map is read once, and again only if its files change.
+ */
 export class CoverageMapper {
-  private cache = new Map<string, LoadedScript>();
+  private cache = new Map<string, CacheEntry>();
   // Where a bundler's root (Turbopack's [project], webpack's context) sits on disk, once found.
   private bundlerRoots = new Map<string, string>();
   private distDir: string;
@@ -76,32 +83,44 @@ export class CoverageMapper {
   }
 
   private load(url: string): LoadedScript {
-    if (this.cache.has(url)) return this.cache.get(url)!;
-    let result: LoadedScript = null;
+    const cached = this.cache.get(url);
+    // The app may be rebuilt while a worker is alive, so check the files before reusing an entry.
+    if (cached && [...cached.stamps].every(([file, stamp]) => fileStamp(file) === stamp)) return cached.loaded;
+    const stamps = new Map<string, string>();
+    const loaded = this.read(url, stamps);
+    this.cache.set(url, { loaded, stamps });
+    return loaded;
+  }
+
+  /** Reads a script and its map, noting in `stamps` each file the answer depends on. */
+  private read(url: string, stamps: Map<string, string>): LoadedScript {
     const urlPath = decodeURIComponent(new URL(url).pathname);
     const file = urlPath.startsWith(this.publicPath)
       ? path.join(this.distDir, urlPath.slice(this.publicPath.length))
       : undefined;
-    const text = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
-    const map = file && text !== undefined ? readSourceMap(file, text) : undefined;
-    if (text !== undefined && map) {
-      const lineStarts = [0];
-      for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) lineStarts.push(i + 1);
+    if (!file) return null;
+    const text = readStamped(file, stamps);
+    const map = text !== undefined ? readSourceMap(file, text, stamps) : undefined;
+    if (text === undefined || !map) return null;
 
-      const consumer = new SourceMapConsumer(map.json);
-      const mappings: { offset: number; source: string }[] = [];
-      const repoPaths = new Map<string, string | null>();
-      consumer.eachMapping((m) => {
-        if (!m.source) return;
-        if (!repoPaths.has(m.source)) repoPaths.set(m.source, this.repoPath(m.source, map.dir));
-        const repoPath = repoPaths.get(m.source);
-        if (!repoPath) return; // drop node_modules, bundler runtimes, polyfills
-        mappings.push({ offset: lineStarts[m.generatedLine - 1] + m.generatedColumn, source: repoPath });
-      });
-      result = { length: text.length, mappings };
+    const consumer = new SourceMapConsumer(map.json);
+    const mappings: { offset: number; source: string }[] = [];
+    // Drop node_modules, bundler runtimes and polyfills.
+    const repoPaths = new Map<string, string>();
+    for (const source of consumer.sources) {
+      const repoPath = source && this.repoPath(source, map.dir);
+      if (repoPath) repoPaths.set(source, repoPath);
     }
-    this.cache.set(url, result);
-    return result;
+    // Decoding the mappings is slow, and a framework chunk has no project source to look for.
+    if (repoPaths.size === 0) return { length: text.length, mappings };
+
+    const lineStarts = [0];
+    for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) lineStarts.push(i + 1);
+    consumer.eachMapping((m) => {
+      const repoPath = m.source && repoPaths.get(m.source);
+      if (repoPath) mappings.push({ offset: lineStarts[m.generatedLine - 1] + m.generatedColumn, source: repoPath });
+    });
+    return { length: text.length, mappings };
   }
 
   /** A source map's source as a project path under the source prefix, or null. */
@@ -136,11 +155,24 @@ export class CoverageMapper {
   }
 }
 
+/** A file's modification time and size, or `missing`: enough to tell that a build replaced it. */
+function fileStamp(file: string): string {
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  return stat ? `${stat.mtimeMs}:${stat.size}` : 'missing';
+}
+
+/** Reads a file if it exists. Stamped first, so a change during the read makes the stamp stale. */
+function readStamped(file: string, stamps: Map<string, string>): string | undefined {
+  const stamp = fileStamp(file);
+  stamps.set(file, stamp);
+  return stamp === 'missing' ? undefined : fs.readFileSync(file, 'utf8');
+}
+
 /**
  * A script's source map: the file its sourceMappingURL comment names (Next.js names maps apart
  * from their chunks), an inline data: URL, or else <file>.map.
  */
-function readSourceMap(file: string, text: string): { json: string; dir: string } | undefined {
+function readSourceMap(file: string, text: string, stamps: Map<string, string>): { json: string; dir: string } | undefined {
   const comment = /\/\/[#@] sourceMappingURL=(\S+)\s*$/.exec(text.slice(-1000));
   const ref = comment?.[1];
   if (ref?.startsWith('data:')) {
@@ -150,6 +182,6 @@ function readSourceMap(file: string, text: string): { json: string; dir: string 
     return { json, dir: path.dirname(file) };
   }
   const mapFile = ref ? path.resolve(path.dirname(file), decodeURIComponent(ref)) : `${file}.map`;
-  if (!fs.existsSync(mapFile)) return undefined;
-  return { json: fs.readFileSync(mapFile, 'utf8'), dir: path.dirname(mapFile) };
+  const json = readStamped(mapFile, stamps);
+  return json === undefined ? undefined : { json, dir: path.dirname(mapFile) };
 }
