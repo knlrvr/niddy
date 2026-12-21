@@ -21,7 +21,7 @@ npm run demo
 `npm run demo` builds niddy's own website, runs its Playwright suite with niddy recording, then prints the map:
 
 ```
-niddy map: run "snapshot", 10 tests, 6 source files
+niddy map: run "snapshot", 13 tests, 6 source files
 
 tests/docs.spec.ts › each quickstart code block copies its own text
     src/docs.ts  (loaded only)
@@ -44,13 +44,13 @@ Tests per source file:
 | `packages/niddy` | The package: a Playwright fixture (`niddy/playwright`) and the `niddy` CLI. |
 | `apps/site` | niddy's website, and niddy's first real test suite. |
 | `apps/shop` | A Next.js storefront for a made-up tackle shop (App Router, Turbopack builds), 22 routes, 85 tests with a setup project, serial groups (one sharing a page made in `beforeAll`) and `beforeAll`, and hand-checked answers for 19 of them. |
-| `apps/coverage-lab` | Nineteen navigation scenarios (service workers and cross-site iframes included) and a retried test, with hand-checked answers. Proves the recorder is complete, or says when it isn't. |
+| `apps/coverage-lab` | Twenty-four tests with hand-checked answers: navigation scenarios (service workers and cross-site iframes included), pages shared across tests, and a retried test. Proves the recorder is complete, or says when it isn't. |
 
 Users will install only `packages/niddy`. The apps are how it's built and proven.
 
 ## Using it in your own suite
 
-See the [quickstart](apps/site/docs.html). In short: import `test` from `niddy/playwright`, launch Chromium with `niddyChromiumArgs`, add `niddyGlobalSetup` to `globalSetup`, build with source maps, run your tests, then `npx niddy doctor` to check the setup and see how many tests were recorded, and `npx niddy map`.
+See the [quickstart](apps/site/docs.html). In short: import `test` from `niddy/playwright`, launch Chromium with `niddyChromiumArgs`, add `niddyGlobalSetup` to `globalSetup`, build with source maps, run your tests, then `npx niddy doctor` to check the setup and see how many tests were recorded, and `npx niddy map`. `npx niddy record` saves the run as one map for the current commit, at `.niddy/maps/<commit>.json.gz`; `npx niddy map --map <file>` reads it back.
 
 ## Known limits
 

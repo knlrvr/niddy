@@ -1,4 +1,4 @@
-// Runs `niddy map` on hand-written records: one test with a failed attempt and a passing retry,
+// Runs `niddy map` and `niddy record` on hand-written records: one test with a failed attempt and a passing retry,
 // and one test that passed first time.
 
 import { after, test } from 'node:test';
@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readMap } from '../src/coverage-map.ts';
 
 const cli = fileURLToPath(new URL('../bin/niddy.mjs', import.meta.url));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-cli-'));
@@ -47,4 +48,46 @@ test('niddy map lists every attempt but counts each test once', () => {
   // src/cart.ts was touched by three attempts of two tests.
   assert.match(out.stdout, /^ +2 {2}src\/cart\.ts$/m);
   assert.match(out.stdout, /^ +1 {2}src\/price\.ts$/m);
+});
+
+test('niddy record writes a map that niddy map reads back with the same tests and files', () => {
+  const out = path.join(dir, 'maps', 'test.json.gz');
+  const recorded = spawnSync(process.execPath, [cli, 'record', '--dir', dir, '--commit', 'c0ffee', '--repo', 'example/repo', '--out', out], { encoding: 'utf8' });
+  assert.equal(recorded.status, 0, recorded.stderr);
+  assert.match(recorded.stdout, /2 tests and 2 source files from run "lab"/);
+
+  const fromRun = spawnSync(process.execPath, [cli, 'map', '--dir', dir, '--json'], { encoding: 'utf8' });
+  const fromMap = spawnSync(process.execPath, [cli, 'map', '--map', out, '--json'], { encoding: 'utf8' });
+  assert.equal(fromMap.status, 0, fromMap.stderr);
+  assert.deepEqual(JSON.parse(fromMap.stdout), JSON.parse(fromRun.stdout));
+  assert.deepEqual(JSON.parse(fromMap.stdout).files, { 'src/cart.ts': ['t-flaky', 't-steady'], 'src/price.ts': ['t-flaky'] });
+});
+
+test('niddy record names the map after the current commit, and notes uncommitted changes', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-git-'));
+  try {
+    const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo, encoding: 'utf8' });
+    git('init', '-q');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'a');
+    git('add', '.');
+    git('commit', '-qm', 'first');
+    git('remote', 'add', 'origin', 'https://user:secret@example.com/owner/repo.git');
+    const head = git('rev-parse', 'HEAD').stdout.trim();
+    fs.cpSync(path.join(dir, 'runs'), path.join(repo, '.niddy', 'runs'), { recursive: true });
+
+    // .niddy itself is untracked here, so the tree counts as changed.
+    const env = { ...process.env, GITHUB_REPOSITORY: '' };
+    const run = spawnSync(process.execPath, [cli, 'record'], { cwd: repo, encoding: 'utf8', env });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /uncommitted changes/);
+    const shown = spawnSync(process.execPath, [cli, 'map', '--map', path.join(repo, '.niddy', 'maps', `${head}.json.gz`)], { cwd: repo, encoding: 'utf8' });
+    assert.equal(shown.status, 0, shown.stderr);
+    assert.match(shown.stdout, new RegExp(`commit ${head.slice(0, 12)} \\(uncommitted changes\\), 2 tests`));
+
+    const meta = readMap(path.join(repo, '.niddy', 'maps', `${head}.json.gz`)).meta;
+    assert.equal(meta.repository, 'example.com/owner/repo');
+    assert.equal(meta.dirty, true);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
 });

@@ -112,6 +112,9 @@ npx niddy map</code></pre>
             <li>Turning off RenderDocument means tests run in a slightly different Chrome than your users have. Compare your suite's results with and without it. niddy's own two suites show no difference.</li>
             <li>Shared workers, and workers or frames nested inside a cross-site iframe, aren't recorded yet. A service worker the browser stops before the test ends, or a cross-site iframe your page removes, can't be fully read, so that test is marked incomplete.</li>
             <li>A page that closes mid-test some other way than <code>page.close()</code> or <code>window.close()</code>, such as a crash, is marked incomplete rather than recorded.</li>
+            <li>Coverage is read per function. A small module the minifier inlined into a function that ran counts as run, even if its branch didn't: that can select an extra test, never miss one.</li>
+            <li>A page shared across tests, such as one a serial group opens in <code>beforeAll</code>, is recorded. What runs on it between tests counts toward the next test, so <code>beforeAll</code> work is in the first test's record.</li>
+            <li>Recording adds about 9% to the run time of niddy's Next.js test suite.</li>
             <li>Tested so far with Vite builds and a Next.js App Router storefront built with Turbopack. Monorepos are next. Server components never reach the browser, so they're never recorded.</li>
           </ul>
         </section>

@@ -8,7 +8,8 @@ import path from 'node:path';
 import type { TestInfo } from '@playwright/test';
 
 /** Version of the record format written to .niddy/runs/<run>/*.json. */
-export const RECORD_SCHEMA = 2;
+// 3 added `env`: the Playwright and browser versions.
+export const RECORD_SCHEMA = 3;
 
 export type TestIdentity = {
   /** Playwright's test ID: stable across runs for the same file, title path and project. */
