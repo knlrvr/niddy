@@ -36,10 +36,16 @@ It writes `.niddy/overhead.md` with the median and range of the suite's wall tim
 
 | Measure | Off | On | Overhead |
 | --- | --- | --- | --- |
-| Suite wall time | 5.81 s (5.69 to 5.82) | 8.49 s (8.44 to 8.55) | +46% |
-| Total test time | 20.23 s (19.47 to 20.36) | 33.22 s (32.70 to 33.95) | +64% |
+| Suite wall time | 6.04 s (5.80 to 6.56) | 6.57 s (6.19 to 7.39) | +8.8% |
+| Total test time | 21.04 s (19.54 to 23.29) | 23.37 s (21.56 to 27.32) | +11% |
 
-Timing the recorder's phases in one run put about 11 of the 13 extra seconds in mapping coverage to source files at the end of each test. Each test reads and parses the Next source maps again, so the cost isn't the recording itself.
+Those are 15 runs each way. Five can land a few points off either way, so use more before trusting a small change.
+
+The first measurement was +46% wall time. Three changes brought it down:
+
+- **Source maps are read once per worker,** not once per test, and again only if a build changes them. Maps with no project source in them, like Next's own chunks, aren't decoded at all.
+- **Independent browser calls overlap** while recording starts and stops.
+- **Coverage is per function, not per block.** Every test still records the same files.
 
 ## What Next.js needed from niddy
 

@@ -44,6 +44,15 @@ export const niddyGlobalSetup = fileURLToPath(
   new URL(`./global-setup${path.extname(fileURLToPath(import.meta.url))}`, import.meta.url),
 );
 
+/**
+ * Function-level counts. `detailed` (per-block) coverage adds several points of overhead and only
+ * tells apart code inside a function that ran, such as a small module the minifier inlined into a
+ * branch that wasn't taken. Without it that module counts as run: an extra test, never a missed one.
+ * `callCount` must stay on: without it V8 reports each function once, and a branch first taken
+ * after a mid-test snapshot is lost.
+ */
+const preciseCoverage = { callCount: true, detailed: false };
+
 type Mode = 'snapshot' | 'naive' | 'off';
 /** Snapshot reasons taken just before a page closes: the page or its frames may close after them. */
 const closingReasons = new Set(['window.close', 'page.close']);
@@ -121,7 +130,7 @@ class SnapshotRecorder implements Recorder {
           const enabled = await this.toTarget(e.sessionId, 'Profiler.enable');
           const started = enabled.error
             ? enabled
-            : await this.toTarget(e.sessionId, 'Profiler.startPreciseCoverage', { callCount: true, detailed: true });
+            : await this.toTarget(e.sessionId, 'Profiler.startPreciseCoverage', preciseCoverage);
           if (started.error) {
             this.closedWithoutSnapshot = true;
             this.errors.push(`iframe ${e.targetInfo.url} coverage: ${String(started.error)}`);
@@ -150,9 +159,12 @@ class SnapshotRecorder implements Recorder {
         this.errors.push(`${frame.url ? `iframe ${frame.url}` : 'an out-of-process iframe'} closed before its last coverage was read`);
       }
     });
-    await session.send('Profiler.enable');
-    await session.send('Profiler.startPreciseCoverage', { callCount: true, detailed: true });
-    await session.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: false });
+    // Sent together: a session runs its commands in order, so this only saves the round trips.
+    await Promise.all([
+      session.send('Profiler.enable'),
+      session.send('Profiler.startPreciseCoverage', preciseCoverage),
+      session.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: false }),
+    ]);
   }
 
   async snapshot(reason: string) {
@@ -307,33 +319,42 @@ async function installRecording(context: BrowserContext, firstPage: Page) {
     });
   };
 
+  // None of these depend on each other, and the test body waits for all of them.
+  const ready: Promise<unknown>[] = [];
   if (mode === 'snapshot') {
     const serviceWorkers = new ServiceWorkerRecorder(context, firstPage);
-    await serviceWorkers.start().catch((e) => {
+    contextRecorders.push(serviceWorkers);
+    ready.push(serviceWorkers.start().catch((e) => {
       serviceWorkers.closedWithoutSnapshot = true;
       serviceWorkers.errors.push(`service workers: ${(e as Error).message}`);
-    });
-    contextRecorders.push(serviceWorkers);
+    }));
 
     // Pages that close themselves get one last snapshot first.
-    await context.exposeBinding('__niddySnapshot', async ({ page }) => {
+    ready.push(context.exposeBinding('__niddySnapshot', async ({ page }) => {
       const rec = await recorders.get(page);
       await rec?.snapshot('window.close');
-    });
-    await context.addInitScript(() => {
+    }));
+    ready.push(context.addInitScript(() => {
       const originalClose = window.close.bind(window);
       window.close = () => {
         const snap = (window as unknown as { __niddySnapshot?: () => Promise<void> }).__niddySnapshot;
         if (snap) void snap().finally(originalClose);
         else originalClose();
       };
-    });
+    }));
   }
 
   context.on('page', (page) => {
     if (ensureRecorder(page)) watchNavigations(page);
   });
-  return { recorders, contextRecorders, ensureRecorder, watchNavigations };
+  // The test's own page exists before the test body runs, so start recording it here.
+  const first = ensureRecorder(firstPage);
+  if (first) {
+    watchNavigations(firstPage);
+    ready.push(first);
+  }
+  await Promise.all(ready);
+  return { recorders, contextRecorders };
 }
 
 /** niddy's test options. Pass to defineConfig<NiddyOptions>() to set them in `use` with types. */
@@ -351,6 +372,8 @@ export type NiddyOptions = {
 type NiddyWorkerFixtures = {
   /** IDs of the tests that have started in this worker process, oldest first. */
   niddyTestsInWorker: string[];
+  /** This worker's coverage mappers, by the options they were made with. */
+  niddyMappers: Map<string, CoverageMapper>;
 };
 
 export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWorkerFixtures>({
@@ -366,30 +389,37 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
     },
     { scope: 'worker' },
   ],
+  // Reading source maps is slow, so a worker's tests share their mapper.
+  niddyMappers: [
+    async ({}, use) => {
+      await use(new Map());
+    },
+    { scope: 'worker' },
+  ],
   niddyCoverage: [
-    async ({ context, page, niddyDistDir, niddyPublicPath, niddyOutDir, niddySourcePrefix, niddyTestsInWorker }, use, testInfo) => {
+    async ({ context, page, niddyDistDir, niddyPublicPath, niddyOutDir, niddySourcePrefix, niddyTestsInWorker, niddyMappers }, use, testInfo) => {
       const earlierTestsInWorker = [...niddyTestsInWorker];
       niddyTestsInWorker.push(testInfo.testId);
       if (mode === 'off') return use();
       const root = process.cwd();
-      const { recorders, contextRecorders, ensureRecorder, watchNavigations } = await installRecording(context, page);
-      // The test's own page exists before the test body runs, so start recording it here.
-      const first = ensureRecorder(page);
-      if (first) {
-        watchNavigations(page);
-        await first;
-      }
+      const { recorders, contextRecorders } = await installRecording(context, page);
       await use();
 
-      const mapper = new CoverageMapper(path.resolve(root, niddyDistDir), root, niddySourcePrefix, niddyPublicPath);
+      // Tests in one worker can set different options, so there's a mapper for each set of them.
+      const mapperKey = JSON.stringify([root, niddyDistDir, niddySourcePrefix, niddyPublicPath]);
+      let mapper = niddyMappers.get(mapperKey);
+      if (!mapper) {
+        mapper = new CoverageMapper(path.resolve(root, niddyDistDir), root, niddySourcePrefix, niddyPublicPath);
+        niddyMappers.set(mapperKey, mapper);
+      }
       const sets = mapper.newFileSets();
       const errors: string[] = [];
       let snapshotCount = 0;
       let incomplete = false;
 
-      for (const pending of [...recorders.values(), ...contextRecorders.map((r) => Promise.resolve(r))]) {
-        const rec = await pending;
-        await rec.finish();
+      const all = [...(await Promise.all(recorders.values())), ...contextRecorders];
+      await Promise.all(all.map((rec) => rec.finish()));
+      for (const rec of all) {
         for (const snap of rec.snapshots) mapper.addSnapshot(snap.scripts, sets);
         snapshotCount += rec.snapshots.length;
         errors.push(...rec.errors);

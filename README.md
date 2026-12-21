@@ -58,7 +58,8 @@ See the [quickstart](apps/site/docs.html). In short: import `test` from `niddy/p
 - niddy turns off Chrome's RenderDocument feature during tests, because it discards a page's coverage on navigation.
 - Verified in the coverage lab with one worker and with two parallel workers, and on a Next.js storefront built with Turbopack. Retries are recorded: every attempt gets its own record.
 - Records browser code only. Next.js server components never reach the browser, so they're never in a record.
-- Recording is slow for now: it adds about 46% to the storefront suite's wall time, mostly from re-reading source maps for every test.
+- Recording adds about 9% to the storefront suite's wall time (83 tests in about 6 s).
+- Coverage is read per function. If a minifier inlines a small module into a function that ran, the module counts as run even if its branch wasn't taken.
 - Records source files only. Request bodies, cookies and storage are never recorded, and source code is never copied.
 
 ## License
