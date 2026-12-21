@@ -23,7 +23,7 @@
 // Output: one JSON file per test attempt in <niddyOutDir>/runs/<run>/, read by `npx niddy map`.
 // Retries, repeats and other projects each get their own file; see attempt.ts.
 
-import { test as base, expect, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
+import { test as base, expect, type Browser, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,7 +55,7 @@ const preciseCoverage = { callCount: true, detailed: false };
 
 type Mode = 'snapshot' | 'naive' | 'off';
 /** Snapshot reasons taken just before a page closes: the page or its frames may close after them. */
-const closingReasons = new Set(['window.close', 'page.close']);
+const closingReasons = new Set(['window.close', 'page.close', 'context.close']);
 const mode = (process.env.NIDDY_MODE ?? 'snapshot') as Mode;
 const runName = runNameFromEnv();
 
@@ -354,7 +354,88 @@ async function installRecording(context: BrowserContext, firstPage: Page) {
     ready.push(first);
   }
   await Promise.all(ready);
-  return { recorders, contextRecorders };
+  return { recorders, contextRecorders, ensureRecorder };
+}
+
+type Recording = Awaited<ReturnType<typeof installRecording>>;
+
+/** What a recorder read since the last time it was drained. */
+type Drained = { snapshots: Recorder['snapshots']; errors: string[]; incomplete: boolean };
+
+/**
+ * Contexts made outside the test's own `context` fixture: in `beforeAll` (a page shared by a
+ * serial group), in another fixture, or in the test body with `browser.newContext()`. They can
+ * outlive a test, so they're recorded for the life of the worker, and each test's record takes
+ * whatever ran in them since the previous test ended. That puts a `beforeAll` hook's work in the
+ * first test after it, the test it set up.
+ */
+class WorkerContexts {
+  private recordings = new Map<BrowserContext, Promise<Recording>>();
+  private ownedByTest = new WeakSet<BrowserContext>();
+
+  /** Wraps `browser.newContext()`, which `browser.newPage()` and Playwright's own fixture call too. */
+  install(browser: Browser) {
+    const newContext = browser.newContext.bind(browser);
+    browser.newContext = async (options) => {
+      const context = await newContext(options);
+      this.track(context);
+      return context;
+    };
+  }
+
+  /** The test's own context, recorded by the test fixture instead. Marked before its first page. */
+  markOwnedByTest(context: BrowserContext) {
+    this.ownedByTest.add(context);
+  }
+
+  private track(context: BrowserContext) {
+    // Recording starts with the context's first page: the service worker recorder needs a page,
+    // and by then Playwright's fixture has marked the test's own context.
+    const newPage = context.newPage.bind(context);
+    context.newPage = async () => {
+      const page = await newPage();
+      if (this.ownedByTest.has(context)) return page;
+      let recording = this.recordings.get(context);
+      if (!recording) {
+        recording = installRecording(context, page);
+        this.recordings.set(context, recording);
+      }
+      // Wait for coverage to start, so nothing the caller does next with the page is missed.
+      await (await recording).ensureRecorder(page);
+      return page;
+    };
+    // Closing a context closes its pages, so read them first, as page.close() does.
+    const close = context.close.bind(context);
+    context.close = async (options) => {
+      const recording = await this.recordings.get(context);
+      if (recording) {
+        await Promise.all([...recording.recorders.values()].map(async (pending) => (await pending).snapshot('context.close')));
+      }
+      return close(options);
+    };
+  }
+
+  /** Reads every context, and returns what ran in them since the last drain. */
+  async drain(): Promise<{ drained: Drained[]; pages: number }> {
+    const drained: Drained[] = [];
+    let pages = 0;
+    for (const [context, pending] of this.recordings) {
+      const recording = await pending;
+      const pageRecorders = await Promise.all(recording.recorders.values());
+      const all = [...pageRecorders, ...recording.contextRecorders];
+      // snapshot(), not finish(): these recorders carry on into the next test.
+      await Promise.all(all.map((rec) => rec.snapshot('test-end')));
+      for (const rec of all) {
+        const snapshots = rec.snapshots.splice(0);
+        if (snapshots.length && pageRecorders.includes(rec)) pages++;
+        drained.push({ snapshots, errors: rec.errors.splice(0), incomplete: rec.closedWithoutSnapshot });
+        rec.closedWithoutSnapshot = false;
+      }
+      // A closed context has nothing more to give once read.
+      if (context.pages().length === 0 && recording.recorders.size > 0) this.recordings.delete(context);
+    }
+    return { drained, pages };
+  }
 }
 
 /** niddy's test options. Pass to defineConfig<NiddyOptions>() to set them in `use` with types. */
@@ -372,6 +453,8 @@ export type NiddyOptions = {
 type NiddyWorkerFixtures = {
   /** IDs of the tests that have started in this worker process, oldest first. */
   niddyTestsInWorker: string[];
+  /** Contexts made outside the test's own context, recorded for the life of the worker. */
+  niddyWorkerContexts: WorkerContexts | undefined;
   /** This worker's coverage mappers, by the options they were made with. */
   niddyMappers: Map<string, CoverageMapper>;
 };
@@ -389,6 +472,21 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
     },
     { scope: 'worker' },
   ],
+  // Set up before any beforeAll hook, so a context made there is recorded from its first page.
+  niddyWorkerContexts: [
+    async ({ browser }, use) => {
+      if (mode !== 'snapshot') return use(undefined);
+      const contexts = new WorkerContexts();
+      contexts.install(browser);
+      await use(contexts);
+    },
+    { scope: 'worker', auto: true },
+  ],
+  // Playwright's own context comes from browser.newContext() too; mark it before its page exists.
+  context: async ({ context, niddyWorkerContexts }, use) => {
+    niddyWorkerContexts?.markOwnedByTest(context);
+    await use(context);
+  },
   // Reading source maps is slow, so a worker's tests share their mapper.
   niddyMappers: [
     async ({}, use) => {
@@ -397,7 +495,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
     { scope: 'worker' },
   ],
   niddyCoverage: [
-    async ({ context, page, niddyDistDir, niddyPublicPath, niddyOutDir, niddySourcePrefix, niddyTestsInWorker, niddyMappers }, use, testInfo) => {
+    async ({ context, page, niddyDistDir, niddyPublicPath, niddyOutDir, niddySourcePrefix, niddyTestsInWorker, niddyMappers, niddyWorkerContexts }, use, testInfo) => {
       const earlierTestsInWorker = [...niddyTestsInWorker];
       niddyTestsInWorker.push(testInfo.testId);
       if (mode === 'off') return use();
@@ -425,6 +523,13 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
         errors.push(...rec.errors);
         if (rec.closedWithoutSnapshot) incomplete = true;
       }
+      const shared = await niddyWorkerContexts?.drain();
+      for (const part of shared?.drained ?? []) {
+        for (const snap of part.snapshots) mapper.addSnapshot(snap.scripts, sets);
+        snapshotCount += part.snapshots.length;
+        errors.push(...part.errors);
+        if (part.incomplete) incomplete = true;
+      }
 
       const sorted = (s: Set<string>) => [...s].sort();
       const testIdentity = describeTest(testInfo, root);
@@ -435,7 +540,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
         mode,
         test: testIdentity,
         attempt,
-        pagesRecorded: recorders.size,
+        pagesRecorded: recorders.size + (shared?.pages ?? 0),
         snapshots: snapshotCount,
         incomplete,
         executed: sorted(sets.executed),

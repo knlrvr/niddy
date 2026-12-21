@@ -43,7 +43,7 @@ Tests per source file:
 | --- | --- |
 | `packages/niddy` | The package: a Playwright fixture (`niddy/playwright`) and the `niddy` CLI. |
 | `apps/site` | niddy's website, and niddy's first real test suite. |
-| `apps/shop` | A Next.js storefront for a made-up tackle shop (App Router, Turbopack builds), 22 routes, 83 tests with a setup project, a serial group and `beforeAll`, and hand-checked answers for 17 of them. |
+| `apps/shop` | A Next.js storefront for a made-up tackle shop (App Router, Turbopack builds), 22 routes, 85 tests with a setup project, serial groups (one sharing a page made in `beforeAll`) and `beforeAll`, and hand-checked answers for 19 of them. |
 | `apps/coverage-lab` | Nineteen navigation scenarios (service workers and cross-site iframes included) and a retried test, with hand-checked answers. Proves the recorder is complete, or says when it isn't. |
 
 Users will install only `packages/niddy`. The apps are how it's built and proven.
@@ -59,6 +59,7 @@ See the [quickstart](apps/site/docs.html). In short: import `test` from `niddy/p
 - Verified in the coverage lab with one worker and with two parallel workers, and on a Next.js storefront built with Turbopack. Retries are recorded: every attempt gets its own record.
 - Records browser code only. Next.js server components never reach the browser, so they're never in a record.
 - Recording adds about 9% to the storefront suite's wall time (83 tests in about 6 s).
+- Pages made outside the test's own context, such as one shared by a serial group from `beforeAll`, are recorded. Whatever runs in them between tests goes to the next test, so `beforeAll` work is in the first test's record; selection runs a serial group or a file with `beforeAll` as a whole anyway.
 - Coverage is read per function. If a minifier inlines a small module into a function that ran, the module counts as run even if its branch wasn't taken.
 - Records source files only. Request bodies, cookies and storage are never recorded, and source code is never copied.
 

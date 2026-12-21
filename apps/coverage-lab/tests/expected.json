@@ -399,5 +399,83 @@
       "src/workers/tax-worker.ts",
       "src/lib/unused.ts"
     ]
+  },
+  "shared page, first test: the home page beforeAll opened": {
+    "mustTouch": [
+      "src/main.ts",
+      "src/pages/home.ts",
+      "src/router.ts",
+      "src/components/header.ts"
+    ],
+    "mustExecute": [
+      "src/pages/home.ts",
+      "src/router.ts",
+      "src/components/header.ts"
+    ],
+    "mustNotTouch": [
+      "src/pages/cart.ts",
+      "src/pages/about.ts",
+      "src/products.ts",
+      "src/checkout.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "shared page, second test: client-side route to the cart": {
+    "mustTouch": [
+      "src/pages/cart.ts",
+      "src/lib/price.ts",
+      "src/router.ts"
+    ],
+    "mustExecute": [
+      "src/pages/cart.ts",
+      "src/lib/price.ts",
+      "src/router.ts"
+    ],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/pages/home.ts",
+      "src/components/header.ts",
+      "src/products.ts",
+      "src/checkout.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "shared page, third test: full-page navigation to products": {
+    "mustTouch": [
+      "src/products.ts",
+      "src/lib/price.ts",
+      "src/components/header.ts",
+      "src/widget.ts"
+    ],
+    "mustExecute": [
+      "src/lib/price.ts",
+      "src/components/header.ts"
+    ],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/pages/home.ts",
+      "src/pages/cart.ts",
+      "src/checkout.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "a context the test makes itself, closed before the test ends": {
+    "mustTouch": [
+      "src/products.ts",
+      "src/lib/price.ts",
+      "src/components/header.ts",
+      "src/widget.ts"
+    ],
+    "mustExecute": [
+      "src/lib/price.ts",
+      "src/components/header.ts"
+    ],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/pages/home.ts",
+      "src/pages/cart.ts",
+      "src/checkout.ts",
+      "src/lib/unused.ts"
+    ]
   }
 }

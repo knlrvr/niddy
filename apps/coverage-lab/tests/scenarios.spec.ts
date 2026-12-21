@@ -1,6 +1,7 @@
 // Sixteen tests, each moving through the app a different way, plus one that fails on its first
 // attempt so retries are recorded too. Three more, with site isolation on, are in
-// site-isolation.spec.ts. The assertions only check the UI; the real check is
+// site-isolation.spec.ts, and four on pages outside the test's own context are in
+// shared-page.spec.ts. The assertions only check the UI; the real check is
 // scripts/check.mjs, which compares each test's recorded files with tests/expected.json.
 
 import { test, expect } from 'niddy/playwright';

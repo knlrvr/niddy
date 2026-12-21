@@ -1,6 +1,6 @@
 # Coverage lab
 
-A small Vite app (a tackle shop) with twenty Playwright tests whose answers are known. Nineteen move through the app a different way each: full-page navigation, client-side routes with lazy imports, popups that close themselves or that the test closes, same-origin, cross-origin and cross-site iframes, a web worker, a service worker, a reload and a back navigation. Two of them need coverage niddy can't read (a service worker stopped before the end, an iframe removed by the page), so the right answer is a recording flagged incomplete. The twentieth test fails on its first attempt and passes on its retry, to prove every attempt gets its own record.
+A small Vite app (a tackle shop) with twenty-four Playwright tests whose answers are known. Nineteen move through the app a different way each: full-page navigation, client-side routes with lazy imports, popups that close themselves or that the test closes, same-origin, cross-origin and cross-site iframes, a web worker, a service worker, a reload and a back navigation. Two of them need coverage niddy can't read (a service worker stopped before the end, an iframe removed by the page), so the right answer is a recording flagged incomplete. One test fails on its first attempt and passes on its retry, to prove every attempt gets its own record. Four use pages that don't come from the test's own `page` fixture: a serial group shares one page made in `beforeAll` (`tests/shared-page.spec.ts`), and a test makes and closes a context of its own.
 
 A second preview server on port 4175 serves the cross-origin frames: as `localhost:4175` (another origin, same site) and as `127.0.0.1:4175` (another site). `tests/site-isolation.spec.ts` runs its tests with `--site-per-process`, as desktop Chrome does, so the cross-site frame gets a process of its own.
 
@@ -13,7 +13,7 @@ The lab exists so every change to the recorder can be checked against ground tru
 ```sh
 npm install                       # from the repo root
 npx playwright install chromium   # or set CHROME_PATH to an installed Chrome
-npm test -w apps/coverage-lab     # one run with niddy's defaults; fails unless 20 of 20 match
+npm test -w apps/coverage-lab     # one run with niddy's defaults; fails unless 24 of 24 match
 npm run prove -w apps/coverage-lab  # three configurations side by side
 npm run prove:parallel -w apps/coverage-lab  # three runs with fullyParallel and two workers
 npm run compare:render-document -w apps/coverage-lab  # site and lab suites, RenderDocument off and on
@@ -25,13 +25,13 @@ Playwright 1.66.1, Chromium 161 (headless shell), Vite 8, macOS, one worker:
 
 | Configuration | Complete recordings |
 | --- | --- |
-| `naive`: one coverage read at the end of each test | 10 of 20 |
-| `keep-render-document`: per-page snapshots, Chrome's RenderDocument left on | 15 of 20 |
-| `snapshot`: niddy's defaults, with `niddyChromiumArgs` | 20 of 20 |
+| `naive`: one coverage read at the end of each test | 10 of 24 |
+| `keep-render-document`: per-page snapshots, Chrome's RenderDocument left on | 19 of 24 |
+| `snapshot`: niddy's defaults, with `niddyChromiumArgs` | 24 of 24 |
 
-With `fullyParallel: true` and two workers (`prove:parallel`), niddy's defaults record 20 of 20, three runs in a row. Each run counts only if Playwright's report shows both worker slots in use. In these runs the slots took 7 and 14, 14 and 7, and 14 and 7 attempts, and the retried test ran in a third worker process, which Playwright starts after a failure.
+With `fullyParallel: true` and two workers (`prove:parallel`), niddy's defaults record 24 of 24, three runs in a row. Each run counts only if Playwright's report shows both worker slots in use. The retried test runs in a third worker process, which Playwright starts after a failure. The serial group stays in one worker, as Playwright runs it.
 
-The retry test passes in all three configurations. The naive configuration fails both service worker tests and all three out-of-process iframe tests: it never sees them, and doesn't flag the test either. Iframes that share the page's process pass in every configuration. On the original ten navigation scenarios the results match the earlier run on Chrome for Testing 158 and Linux: 7, 6 and 10 of 10.
+The retry test passes in all three configurations. The naive configuration fails both service worker tests, all three out-of-process iframe tests and all four tests on pages outside the test's own context: it never sees them, and doesn't flag the test either. With RenderDocument left on, those four pass: they don't depend on it. Iframes that share the page's process pass in every configuration. On the original ten navigation scenarios the results match the earlier run on Chrome for Testing 158 and Linux: 7, 6 and 10 of 10.
 
 ## What the runs showed
 
@@ -46,6 +46,8 @@ The retry test passes in all three configurations. The naive configuration fails
 
 8. **A page the test closes is read first.** niddy wraps `close()` on each page it records, so `popup.close()` and `page.close()` read the page's coverage before Playwright closes it. A same-origin popup shares its opener's isolate, so the opener's reads already include what it ran; a cross-site popup opened with `noopener` runs in a process of its own, and only that read sees its code.
 
+9. **Pages outside the test's own context are recorded too.** A serial group often shares one page made in `beforeAll`, and a test or fixture can make its own context with `browser.newContext()`. niddy used to record only the test's own context, so those tests had empty records that looked complete. niddy now wraps `browser.newContext()` for the worker (Playwright's `browser.newPage()` goes through it too). Each context made outside the test's own is recorded from its first page for as long as it's open. Every test's record takes what ran in those contexts since the previous test ended, so a `beforeAll` hook's work goes to the first test after it. `context.close()` reads the pages first, as `page.close()` does.
+
 ## Does turning off RenderDocument change app behavior?
 
 niddy needs Chrome's RenderDocument feature off, so tests run in a slightly different Chrome than users have. `compare:render-document` runs the site suite and this lab's suite three times with `niddyChromiumArgs` and three times without, and compares Playwright's own result for every test (not niddy's coverage). It writes `.niddy/render-document.md`, and exits 1 if any test differs.
@@ -55,9 +57,9 @@ Chrome 161.0.8219.4 (headless shell), Playwright 1.66.1, macOS 27.3 on arm64:
 | Suite | Tests | Same result, off and on |
 | --- | --- | --- |
 | site | 13 | 13 |
-| lab | 20 | 20 |
+| lab | 24 | 24 |
 
-No test behaved differently. The retried lab test failed then passed in every round of both configurations, as designed. The switch did take effect: with RenderDocument on, the site's "quickstart is one click from the landing page, and back" test loses `src/docs.ts` from its record.
+No test behaved differently (run again with the shared-page tests added). The retried lab test failed then passed in every round of both configurations, as designed. The switch did take effect: with RenderDocument on, the site's "quickstart is one click from the landing page, and back" test loses `src/docs.ts` from its record.
 
 This only covers these two small Vite apps in the headless shell. It says nothing yet about larger apps or headed Chrome; the storefront is the next place to run it.
 
