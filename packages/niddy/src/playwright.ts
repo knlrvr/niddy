@@ -20,7 +20,8 @@
 // lost on full-page navigation. The config's globalSetup should include niddyGlobalSetup, which
 // clears an earlier run's records before each run.
 //
-// Output: one JSON file per test attempt in <niddyOutDir>/runs/<run>/, read by `npx niddy map`.
+// Output: one JSON file per test attempt in <niddyOutDir>/runs/<run>/, read by `npx niddy map`,
+// and gathered into one map per commit by `npx niddy record`.
 // Retries, repeats and other projects each get their own file; see attempt.ts.
 
 import { test as base, expect, type Browser, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
@@ -548,6 +549,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
         touched: sorted(new Set([...sets.executed, ...sets.evaluated])),
         unmappedScripts: sorted(sets.unmappedScripts),
         errors,
+        env: { playwright: testInfo.config.version, browser: context.browser()?.version() ?? null },
       };
 
       const outDir = path.resolve(root, niddyOutDir, 'runs', runName);

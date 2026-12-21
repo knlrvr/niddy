@@ -34,6 +34,9 @@ jobs:
       - name: Site suite, recorded by niddy
         run: npm run demo
 
+      - name: Site map (niddy record keeps every test-to-file pair of the run)
+        run: npm run check:map -w apps/site
+
       - name: Coverage lab (fails unless every scenario is recorded as expected)
         run: npm run lab
 

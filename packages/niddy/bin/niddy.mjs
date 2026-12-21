@@ -1,14 +1,19 @@
 #!/usr/bin/env node
 // niddy CLI.
 //
-//   npx niddy map [--run <name>] [--dir <path>] [--json]
+//   npx niddy map [--run <name> | --map <file>] [--dir <path>] [--json]
 //     Reads <dir>/runs/<run>/*.json (defaults: .niddy, the newest run) and prints, for each test
 //     attempt, the source files it touched. A retried test has one record per attempt.
+//
+//     With --map <file>, reads a map that `niddy record` wrote instead. --json prints the same
+//     shape for both: each test with the files it touched, and each file with its tests.
+//
+//   npx niddy record [--run <name>] [--dir <path>] [--commit <sha>] [--repo <name>] [--out <file>]
+//     Gathers a run into one map for the current commit, at <dir>/maps/<commit>.json.gz.
 //
 //   npx niddy doctor [--config <file>] [--run <name>]
 //     Checks the project's niddy setup and the last run's records. See src/doctor.ts.
 
-import fs from 'node:fs';
 import path from 'node:path';
 
 const [command, ...rest] = process.argv.slice(2);
@@ -23,6 +28,8 @@ function usage(code = 0) {
 
 Usage:
   npx niddy map [--run <name>] [--dir <path>] [--json]   show each test and the files it touched
+  npx niddy map --map <file> [--json]                    the same, from a map that niddy record wrote
+  npx niddy record [--run <name>] [--commit <sha>]       save the run as a map for this commit
   npx niddy doctor [--config <file>] [--run <name>]      check the setup and the last run's records
   npx niddy help                                         show this message
 
@@ -30,47 +37,41 @@ Recording happens in your tests: import { test, expect } from 'niddy/playwright'
   process.exit(code);
 }
 
+const cm = await import('../src/coverage-map.ts');
+
 function loadRun() {
-  const dir = path.resolve(flag('dir', '.niddy'), 'runs');
-  if (!fs.existsSync(dir)) {
-    console.error(`No recordings in ${dir}. Run your Playwright tests with the niddy fixture first.`);
+  const dir = path.resolve(flag('dir', '.niddy'));
+  const runs = cm.listRuns(dir);
+  if (runs.length === 0) {
+    console.error(`No recordings in ${path.join(dir, 'runs')}. Run your Playwright tests with the niddy fixture first.`);
     process.exit(1);
   }
-  const runs = fs
-    .readdirSync(dir)
-    .filter((d) => fs.statSync(path.join(dir, d)).isDirectory())
-    .sort((a, b) => fs.statSync(path.join(dir, b)).mtimeMs - fs.statSync(path.join(dir, a)).mtimeMs);
   const run = flag('run', runs[0]);
-  if (!run || !runs.includes(run)) {
-    console.error(`Run "${run}" not found. Available runs: ${runs.join(', ') || 'none'}`);
+  if (!runs.includes(run)) {
+    console.error(`Run "${run}" not found. Available runs: ${runs.join(', ')}`);
     process.exit(1);
   }
-  const records = fs
-    .readdirSync(path.join(dir, run))
-    .filter((f) => f.endsWith('.json'))
-    .map((f) => JSON.parse(fs.readFileSync(path.join(dir, run, f), 'utf8')))
-    .sort(
-      (a, b) =>
-        `${a.test.file} ${a.test.titlePath.join(' ')}`.localeCompare(`${b.test.file} ${b.test.titlePath.join(' ')}`) ||
-        a.test.project.localeCompare(b.test.project) ||
-        a.attempt.retry - b.attempt.retry,
-    );
-  return { run, records };
+  return { dir, run, records: cm.readRun(dir, run) };
 }
 
-/** One logical test, across its attempts. Schema 1 records have no test ID. */
-const testKey = (r) => r.test.id ?? `${r.test.project}|${r.test.file}|${r.test.titlePath.join(' › ')}`;
+function readMapOrExit(file) {
+  try {
+    return cm.readMap(file);
+  } catch (e) {
+    console.error(`Can't read the map ${file}: ${e.message}`);
+    process.exit(1);
+  }
+}
 
 function map() {
+  const mapFile = flag('map');
+  if (mapFile) return printMap(readMapOrExit(path.resolve(mapFile)), `map ${mapFile}`);
   const { run, records } = loadRun();
-  if (rest.includes('--json')) {
-    const out = records.map((r) => ({ test: r.test, attempt: r.attempt, touched: r.touched, incomplete: r.incomplete }));
-    console.log(JSON.stringify(out, null, 2));
-    return;
-  }
+  // The same shape for a run and a map, so the two can be compared.
+  if (rest.includes('--json')) return printMap(cm.buildMap(records, { commit: null, dirty: null, repository: null, run, collectorVersion: cm.collectorVersion() }));
 
   const files = new Set(records.flatMap((r) => r.touched));
-  const tests = new Set(records.map(testKey));
+  const tests = new Set(records.map(cm.testKey));
   const attempts = records.length === tests.size ? '' : ` (${records.length} attempts)`;
   console.log(`\nniddy map: run "${run}", ${tests.size} tests${attempts}, ${files.size} source files\n`);
   for (const r of records) {
@@ -82,22 +83,75 @@ function map() {
     if (r.touched.length === 0) console.log('    (no source files recorded)');
     if (r.errors?.length) console.log(`    errors: ${r.errors.join(' | ')}`);
   }
-
   // The inverse view is the one selection will use: changed file -> tests to run. A test counts
   // once, whichever of its attempts touched the file.
+  printFiles(cm.buildMap(records, { commit: null, dirty: null, repository: null, run, collectorVersion: '' }));
+}
+
+function printFiles(m) {
   console.log('\nTests per source file:');
-  for (const f of [...files].sort()) {
-    const n = new Set(records.filter((r) => r.touched.includes(f)).map(testKey)).size;
-    console.log(`    ${String(n).padStart(3)}  ${f}`);
-  }
-  const incomplete = new Set(records.filter((r) => r.incomplete).map(testKey)).size;
+  for (const [f, ids] of Object.entries(m.files)) console.log(`    ${String(ids.length).padStart(3)}  ${f}`);
+  const incomplete = Object.values(m.tests).filter((t) => t.incomplete).length;
   if (incomplete) console.log(`\n${incomplete} test(s) have incomplete coverage. Selection must always run them.`);
   console.log('');
+}
+
+/** Prints a map: as JSON with --json, otherwise each test and its files, then the file index. */
+function printMap(m, label) {
+  if (rest.includes('--json')) {
+    console.log(JSON.stringify({ tests: m.tests, files: m.files }, null, 2));
+    return;
+  }
+  const tests = Object.values(m.tests);
+  const commit = m.meta.commit ? `, commit ${m.meta.commit.slice(0, 12)}${m.meta.dirty ? ' (uncommitted changes)' : ''}` : '';
+  console.log(`\nniddy map: ${label}${commit}, ${tests.length} tests, ${Object.keys(m.files).length} source files\n`);
+  for (const t of tests.sort((a, b) => `${a.file} ${a.titlePath.join(' ')}`.localeCompare(`${b.file} ${b.titlePath.join(' ')}`))) {
+    const note = [t.attempts > 1 ? `${t.attempts} attempts, last ${t.status}` : t.status === 'passed' ? '' : t.status, t.incomplete ? 'incomplete' : '']
+      .filter(Boolean)
+      .join('; ');
+    console.log(`${t.file} › ${t.titlePath.join(' › ')}${note ? `  (${note})` : ''}`);
+    for (const f of t.touched) console.log(`    ${f}`);
+    if (t.touched.length === 0) console.log('    (no source files recorded)');
+  }
+  printFiles(m);
+}
+
+/** A path relative to here if it's inside, else in full. */
+const shown = (file) => (path.relative(process.cwd(), file).startsWith('..') ? file : path.relative(process.cwd(), file));
+
+function record() {
+  const { dir, run, records } = loadRun();
+  const state = cm.gitState(process.cwd());
+  const commit = flag('commit', state.commit);
+  if (!commit) {
+    console.error('No git commit found here. Pass --commit <sha>.');
+    process.exit(1);
+  }
+  const m = cm.buildMap(records, {
+    commit,
+    // A commit given by hand may not be the working tree's, so its state is unknown.
+    dirty: flag('commit') ? null : state.dirty,
+    repository: flag('repo', state.repository),
+    run,
+    collectorVersion: cm.collectorVersion(),
+  });
+  const out = path.resolve(flag('out', path.join(dir, 'maps', `${commit}.json.gz`)));
+  cm.writeMap(out, m);
+  const tests = Object.values(m.tests);
+  const incomplete = tests.filter((t) => t.incomplete).length;
+  console.log(
+    `niddy record: ${tests.length} tests and ${Object.keys(m.files).length} source files from run "${run}" -> ${shown(out)}` +
+      (incomplete ? `\n${incomplete} test(s) have incomplete coverage. Selection will always run them.` : ''),
+  );
+  if (m.meta.dirty) console.log('The working tree has uncommitted changes, so this map may not match the commit.');
 }
 
 switch (command) {
   case 'map':
     map();
+    break;
+  case 'record':
+    record();
     break;
   case 'doctor': {
     const { runDoctor } = await import('../src/doctor.ts');

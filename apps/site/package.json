@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview --port 4174 --strictPort",
     "test": "vite build && playwright test",
-    "demo": "vite build && playwright test && niddy map"
+    "demo": "vite build && playwright test && niddy map",
+    "check:map": "node scripts/check-map.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
