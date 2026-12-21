@@ -14,8 +14,7 @@
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
-    "@fontsource-variable/geist-mono": "^5.3.1",
-    "@fontsource-variable/newsreader": "^5.3.1"
+    "@fontsource-variable/geist-mono": "^5.3.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

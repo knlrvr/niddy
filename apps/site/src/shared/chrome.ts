@@ -16,6 +16,14 @@ export function initHeader(): void {
     });
   }
   for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-repo-link]')) link.href = REPO_URL;
+
+  // The header frosts once the page scrolls under it.
+  const header = document.querySelector<HTMLElement>('.site-header');
+  if (header) {
+    const update = () => header.classList.toggle('is-scrolled', window.scrollY > 8);
+    window.addEventListener('scroll', update, { passive: true });
+    update();
+  }
 }
 
 export function initCopyButtons(): void {
@@ -36,11 +44,22 @@ export function initCopyButtons(): void {
   }
 }
 
+const resets = new WeakMap<HTMLButtonElement, number>();
+
 function flash(button: HTMLButtonElement, label: string): void {
   const original = button.dataset.label ?? button.textContent ?? 'Copy';
   button.dataset.label = original;
   button.textContent = label;
-  window.setTimeout(() => (button.textContent = original), 2000);
+  button.classList.toggle('is-copied', label === 'Copied');
+  // A second click restarts the timer rather than racing the first.
+  window.clearTimeout(resets.get(button));
+  resets.set(
+    button,
+    window.setTimeout(() => {
+      button.textContent = original;
+      button.classList.remove('is-copied');
+    }, 2000),
+  );
 }
 
 function selectText(el: HTMLElement): void {
