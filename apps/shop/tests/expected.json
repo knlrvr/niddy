@@ -320,5 +320,41 @@
       "src/components/wishlist-view.tsx",
       "src/components/cart-view.tsx"
     ]
+  },
+  "shared page: add a surf rod to the cart": {
+    "mustTouch": [
+      "src/components/add-to-cart.tsx",
+      "src/components/cart-badge.tsx",
+      "src/lib/cart-store.ts"
+    ],
+    "mustExecute": [
+      "src/components/add-to-cart.tsx",
+      "src/lib/cart-store.ts"
+    ],
+    "mustNotTouch": [
+      "src/components/cart-view.tsx",
+      "src/lib/totals.ts",
+      "src/components/checkout-form.tsx",
+      "src/lib/catalog.ts"
+    ]
+  },
+  "shared page: the cart shows it, client-side": {
+    "mustTouch": [
+      "src/components/cart-view.tsx",
+      "src/lib/totals.ts",
+      "src/lib/money.ts"
+    ],
+    "mustExecute": [
+      "src/components/cart-view.tsx",
+      "src/lib/totals.ts"
+    ],
+    "mustNotTouch": [
+      "src/components/add-to-cart.tsx",
+      "src/components/quantity-stepper.tsx",
+      "src/components/wishlist-button.tsx",
+      "src/components/compare-toggle.tsx",
+      "src/components/checkout-form.tsx",
+      "src/lib/catalog.ts"
+    ]
   }
 }

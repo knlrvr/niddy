@@ -6,15 +6,15 @@ A Next.js storefront for a made-up tackle shop: App Router, production builds wi
 
 ## The suite
 
-83 tests in 19 files, each covering a different part of the app, plus the patterns later tasks need:
+85 tests in 19 files, each covering a different part of the app, plus the patterns later tasks need:
 
 - **Test helpers** (`tests/helpers.ts`): products, storage seeding, the saved session, and an add-to-cart shortcut.
 - **A setup project** (`tests/auth.setup.ts`) signs in once and saves the session; `account.spec.ts` starts every test from it.
-- **A `test.describe.serial` group** (`returns.spec.ts`): the second test looks up the return the first one created, through the server.
+- **Two `test.describe.serial` groups.** In `returns.spec.ts` the second test looks up the return the first one created, through the server. In `cart.spec.ts` the tests share one page made in `beforeAll`: the first adds a rod to the cart, the second opens the cart on the same page.
 - **A file with `beforeAll`** (`catalog.spec.ts`) reads the catalog API once, and its tests check pages against it.
 - **Fixed clocks** (`page.clock`) for the deals countdown and the 30-day return window.
 
-17 tests have hand-written expected answers in `tests/expected.json`; the rest are checked for a complete recording. `npx niddy map` after a run shows every browser file run by at least one test.
+19 tests have hand-written expected answers in `tests/expected.json`; the rest are checked for a complete recording. `npx niddy map` after a run shows every browser file run by at least one test.
 
 ## Run it
 
@@ -61,7 +61,3 @@ The first measurement was +46% wall time. Three changes brought it down:
 - **Client components that aren't rendered never run,** even on a route that imports them: the rod page never loads the size guide button.
 - **The page URL shows as unmapped.** It's Next's inline `<script>` tags in the HTML, which have no source map.
 - **niddy's defaults, its naive baseline, and RenderDocument left on all recorded every test of the first 17.** App Router navigations are client-side, so the document rarely changes. The coverage lab covers the cases where it does.
-
-## Not covered yet
-
-- **A page shared across tests.** Serial groups often open one page in `beforeAll` with `browser.newPage()` and pass it from test to test. niddy records the pages in each test's own context, so those tests would record nothing. This suite's serial group shares state through the server instead.
