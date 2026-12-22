@@ -7,7 +7,8 @@
   "type": "module",
   "exports": {
     "./playwright": "./src/playwright.ts",
-    "./config": "./src/config.ts"
+    "./config": "./src/config.ts",
+    "./package.json": "./package.json"
   },
   "bin": {
     "niddy": "./bin/niddy.mjs"
