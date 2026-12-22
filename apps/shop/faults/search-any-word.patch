@@ -1,0 +1,15 @@
+Search matches products with any word of the query instead of every word.
+Area: utility
+
+diff --git a/apps/shop/src/lib/search.ts b/apps/shop/src/lib/search.ts
+index 030b3f6..877bc5b 100644
+--- a/apps/shop/src/lib/search.ts
++++ b/apps/shop/src/lib/search.ts
+@@ -6,6 +6,6 @@ export function searchProducts<T extends Searchable>(items: T[], query: string):
+   if (words.length === 0) return [];
+   return items.filter((p) => {
+     const text = `${p.name} ${p.blurb}`.toLowerCase();
+-    return words.every((w) => text.includes(w));
++    return words.some((w) => text.includes(w));
+   });
+ }

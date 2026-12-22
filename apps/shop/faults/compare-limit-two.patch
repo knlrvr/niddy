@@ -1,0 +1,14 @@
+The compare tray holds two products instead of three.
+Area: utility
+
+diff --git a/apps/shop/src/lib/compare-store.ts b/apps/shop/src/lib/compare-store.ts
+index bd6f678..8a96db5 100644
+--- a/apps/shop/src/lib/compare-store.ts
++++ b/apps/shop/src/lib/compare-store.ts
+@@ -3,5 +3,5 @@
+ import { localList } from './local-list';
+ 
+ /** Up to three products side by side. */
+-export const COMPARE_LIMIT = 3;
++export const COMPARE_LIMIT = 2;
+ export const compareTray = localList('tackle-compare', COMPARE_LIMIT);

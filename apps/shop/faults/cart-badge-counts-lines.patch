@@ -1,0 +1,15 @@
+The cart badge counts lines instead of items: three reels show as (1).
+Area: shared component
+
+diff --git a/apps/shop/src/components/cart-badge.tsx b/apps/shop/src/components/cart-badge.tsx
+index 60285d7..9d5d351 100644
+--- a/apps/shop/src/components/cart-badge.tsx
++++ b/apps/shop/src/components/cart-badge.tsx
+@@ -3,6 +3,6 @@
+ import { useCart } from '../lib/cart-store';
+ 
+ export function CartBadge() {
+-  const count = useCart().reduce((n, l) => n + l.qty, 0);
++  const count = useCart().length;
+   return <span id="cart-count">({count})</span>;
+ }

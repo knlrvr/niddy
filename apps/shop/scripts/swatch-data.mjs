@@ -16,7 +16,7 @@ const out = path.join(top, 'apps', 'site', 'src', 'swatch', 'data.ts');
 /** The changes the swatch offers, in order, and how each pretend pull request makes them. */
 const CHANGES = [
   { file: 'src/lib/totals.ts', edit: (app) => fs.appendFileSync(path.join(app, 'src/lib/totals.ts'), '\n// A change.\n') },
-  { file: 'src/lib/money.ts', edit: (app) => fs.appendFileSync(path.join(app, 'src/lib/money.ts'), '\n// A change.\n') },
+  { file: 'src/lib/local-list.ts', edit: (app) => fs.appendFileSync(path.join(app, 'src/lib/local-list.ts'), '\n// A change.\n') },
   {
     file: 'src/components/size-guide-button.tsx',
     edit: (app) => fs.appendFileSync(path.join(app, 'src/components/size-guide-button.tsx'), '\n// A change.\n'),

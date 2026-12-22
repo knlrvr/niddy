@@ -1,0 +1,13 @@
+The FAQ’s CSS module hides open answers.
+Area: CSS module
+
+diff --git a/apps/shop/src/components/faq-accordion.module.css b/apps/shop/src/components/faq-accordion.module.css
+index 8875e6e..ff21cdb 100644
+--- a/apps/shop/src/components/faq-accordion.module.css
++++ b/apps/shop/src/components/faq-accordion.module.css
+@@ -11,4 +11,5 @@
+   margin: 0 0 1rem;
+   padding-left: 1rem;
+   border-left: 3px solid #2f6f8f;
++  display: none;
+ }

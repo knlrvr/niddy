@@ -1,0 +1,16 @@
+The newsletter form thanks any input, email or not.
+Area: shared component
+
+diff --git a/apps/shop/src/components/newsletter-form.tsx b/apps/shop/src/components/newsletter-form.tsx
+index 0030ac0..ec7a51f 100644
+--- a/apps/shop/src/components/newsletter-form.tsx
++++ b/apps/shop/src/components/newsletter-form.tsx
+@@ -10,7 +10,7 @@ export function NewsletterForm() {
+       onSubmit={(e) => {
+         e.preventDefault();
+         const email = String(new FormData(e.currentTarget).get('email') ?? '');
+-        setMessage(/^\S+@\S+\.\S+$/.test(email) ? `Thanks! Tide reports go to ${email}.` : 'That email doesn’t look right.');
++        setMessage(email ? `Thanks! Tide reports go to ${email}.` : 'That email doesn’t look right.');
+       }}
+     >
+       <label>

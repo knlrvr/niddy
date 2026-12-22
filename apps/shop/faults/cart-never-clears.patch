@@ -1,0 +1,16 @@
+Placing an order leaves the cart full.
+Area: utility
+
+diff --git a/apps/shop/src/lib/cart-store.ts b/apps/shop/src/lib/cart-store.ts
+index bfd6964..05b66c2 100644
+--- a/apps/shop/src/lib/cart-store.ts
++++ b/apps/shop/src/lib/cart-store.ts
+@@ -32,7 +32,7 @@ export function removeFromCart(id: string) {
+ }
+ 
+ export function clearCart() {
+-  write([]);
++  write(read());
+ }
+ 
+ export function useCart(): CartLine[] {

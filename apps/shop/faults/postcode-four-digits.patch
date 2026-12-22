@@ -1,0 +1,16 @@
+Checkout wants a 4-digit postcode.
+Area: utility
+
+diff --git a/apps/shop/src/lib/validate.ts b/apps/shop/src/lib/validate.ts
+index 7f8857a..3d8adb6 100644
+--- a/apps/shop/src/lib/validate.ts
++++ b/apps/shop/src/lib/validate.ts
+@@ -4,7 +4,7 @@ export function validateShipping(form: Shipping): string[] {
+   const errors: string[] = [];
+   if (!form.name.trim()) errors.push('Enter your name.');
+   if (!/^\S+@\S+\.\S+$/.test(form.email)) errors.push('Enter a valid email.');
+-  if (!/^\d{5}$/.test(form.postcode)) errors.push('Enter a 5-digit postcode.');
++  if (!/^\d{4}$/.test(form.postcode)) errors.push('Enter a 4-digit postcode.');
+   return errors;
+ }
+ 

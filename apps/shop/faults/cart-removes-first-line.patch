@@ -1,0 +1,16 @@
+Remove in the cart removes the first line, whichever was clicked.
+Area: shared component
+
+diff --git a/apps/shop/src/components/cart-view.tsx b/apps/shop/src/components/cart-view.tsx
+index 3f079f2..b9cdeab 100644
+--- a/apps/shop/src/components/cart-view.tsx
++++ b/apps/shop/src/components/cart-view.tsx
+@@ -15,7 +15,7 @@ export function CartView() {
+         {lines.map((l) => (
+           <li key={l.id}>
+             {l.name} × {l.qty} <span>{formatPrice(l.price * l.qty)}</span>{' '}
+-            <button type="button" aria-label={`Remove ${l.name}`} onClick={() => removeFromCart(l.id)}>
++            <button type="button" aria-label={`Remove ${l.name}`} onClick={() => removeFromCart(lines[0].id)}>
+               Remove
+             </button>
+           </li>

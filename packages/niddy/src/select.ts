@@ -19,6 +19,9 @@
 //   test helper selects every spec that imports it, directly or through other helpers. Every chain of
 //   importers has to reach the map or a test file. If one ends at a file no test ran, or nothing
 //   imports it, or the file was deleted, everything runs.
+// - A file the map knows that server code also imports (a server component, a route handler),
+//   other than through a 'use client' module, runs everything: the map only knows its browser
+//   side, and the tests that saw what it rendered on the server aren't in it.
 
 import { mapPaths, type ChangedFile } from './changed-files.ts';
 import type { MapMismatch } from './compatibility.ts';
@@ -139,6 +142,46 @@ function linkThroughImporters(
   return { ok: true, tests, testFiles };
 }
 
+const CLIENT_DIRECTIVE = /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*['"]use client['"]/;
+
+/**
+ * Whether a file the map knows also runs on the server, where coverage can't see it: whether a
+ * chain of importers reaches server code (a server component, a route handler; see safety.ts)
+ * without passing a 'use client' module. A client module's code runs in the browser too, so the
+ * map has it; a shared module imported straight from a server component, like a price formatter,
+ * also runs there unseen, and the tests that saw its output on the server aren't in the map.
+ */
+function serverUse(
+  change: ChangedFile,
+  isTestFile: (p: string) => boolean,
+  importersOf: (p: string) => string[],
+  read: (p: string) => string | null,
+  ruleFor: (p: string) => RunAllReason | null,
+): RunAllReason | null {
+  const isClient = (p: string) => CLIENT_DIRECTIVE.test(read(p) ?? '');
+  const start = change.path;
+  if (change.status === 'deleted' || isClient(start)) return null;
+  const through = new Map<string, string>();
+  const queue = [start];
+  while (queue.length) {
+    const file = queue.shift()!;
+    for (const importer of importersOf(file)) {
+      if (through.has(importer) || importer === start || isTestFile(importer)) continue;
+      through.set(importer, file);
+      const rule = ruleFor(importer);
+      if (rule) {
+        const hops: string[] = [];
+        for (let f = file; f !== start; f = through.get(f)!) hops.unshift(f);
+        const via = hops.length ? ` through ${hops.join(' → ')}` : '';
+        const why = rule.reason.slice(rule.reason.indexOf(': ') + 2);
+        return { rule: rule.rule, reason: `${describeChange(change)} is in the map, but it's also imported${via} by ${importer}: ${why}` };
+      }
+      if (!isClient(importer)) queue.push(importer);
+    }
+  }
+  return null;
+}
+
 export function selectTests(
   map: CoverageMap,
   changes: ChangedFile[],
@@ -210,6 +253,14 @@ export function selectTests(
       continue;
     }
     codeChanged = true;
+    if (options.importersOf) {
+      const ruleFor = (p: string) => safetyRule({ status: 'modified', path: p, repoPath: p }, { runEverything: [], inMap, read });
+      const server = serverUse(change, isTestFile, options.importersOf, read, ruleFor);
+      if (server) {
+        runAll.push(server);
+        continue;
+      }
+    }
     const reason = change.status === 'deleted' ? `touched ${change.path}, which this pull request deletes` : `touched ${describeChange(change)}`;
     for (const id of touchedBy) add(id, reason);
   }

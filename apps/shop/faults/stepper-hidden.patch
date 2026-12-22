@@ -1,0 +1,13 @@
+The quantity stepper’s CSS module hides its buttons.
+Area: CSS module
+
+diff --git a/apps/shop/src/components/quantity-stepper.module.css b/apps/shop/src/components/quantity-stepper.module.css
+index 24cbc59..4411ceb 100644
+--- a/apps/shop/src/components/quantity-stepper.module.css
++++ b/apps/shop/src/components/quantity-stepper.module.css
+@@ -7,4 +7,5 @@
+ .stepper button {
+   min-width: 2rem;
+   min-height: 2rem;
++  visibility: hidden;
+ }

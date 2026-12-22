@@ -1,0 +1,35 @@
+A new cart-shipping.tsx shows shipping in the cart, and always says Free.
+Area: new file
+
+diff --git a/apps/shop/src/components/cart-shipping.tsx b/apps/shop/src/components/cart-shipping.tsx
+new file mode 100644
+index 0000000..018614a
+--- /dev/null
++++ b/apps/shop/src/components/cart-shipping.tsx
+@@ -0,0 +1,5 @@
++'use client';
++
++export function CartShipping({ amount }: { amount: number }) {
++  return <dd id="shipping">{amount >= 0 ? 'Free' : amount}</dd>;
++}
+diff --git a/apps/shop/src/components/cart-view.tsx b/apps/shop/src/components/cart-view.tsx
+index 3f079f2..e5a33ad 100644
+--- a/apps/shop/src/components/cart-view.tsx
++++ b/apps/shop/src/components/cart-view.tsx
+@@ -4,6 +4,7 @@ import Link from 'next/link';
+ import { removeFromCart, useCart } from '../lib/cart-store';
+ import { formatPrice } from '../lib/money';
+ import { cartTotals } from '../lib/totals';
++import { CartShipping } from './cart-shipping';
+ 
+ export function CartView() {
+   const lines = useCart();
+@@ -25,7 +26,7 @@ export function CartView() {
+         <dt>Subtotal</dt>
+         <dd id="subtotal">{formatPrice(subtotal)}</dd>
+         <dt>Shipping</dt>
+-        <dd id="shipping">{shipping === 0 ? 'Free' : formatPrice(shipping)}</dd>
++        <CartShipping amount={shipping} />
+         <dt>Total</dt>
+         <dd id="total">{formatPrice(total)}</dd>
+       </dl>

@@ -1,0 +1,16 @@
+A deal that has ended still counts down.
+Area: utility
+
+diff --git a/apps/shop/src/lib/countdown.ts b/apps/shop/src/lib/countdown.ts
+index 6842bbe..6ff2526 100644
+--- a/apps/shop/src/lib/countdown.ts
++++ b/apps/shop/src/lib/countdown.ts
+@@ -1,7 +1,7 @@
+ /** "2d 03h 15m" until the end time, or "Ended". */
+ export function timeLeft(endsAt: number, now: number): string {
+   const minutes = Math.floor((endsAt - now) / 60_000);
+-  if (minutes <= 0) return 'Ended';
++  if (minutes < -60) return 'Ended';
+   const d = Math.floor(minutes / 1440);
+   const h = Math.floor((minutes % 1440) / 60);
+   const m = minutes % 60;

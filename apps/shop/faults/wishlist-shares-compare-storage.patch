@@ -1,0 +1,13 @@
+The wishlist is saved under the compare tray’s key, so the two lists mix.
+Area: utility
+
+diff --git a/apps/shop/src/lib/wishlist-store.ts b/apps/shop/src/lib/wishlist-store.ts
+index 8c682cd..6c55e52 100644
+--- a/apps/shop/src/lib/wishlist-store.ts
++++ b/apps/shop/src/lib/wishlist-store.ts
+@@ -2,4 +2,4 @@
+ 
+ import { localList } from './local-list';
+ 
+-export const wishlist = localList('tackle-wishlist');
++export const wishlist = localList('tackle-compare');

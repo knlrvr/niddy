@@ -1,0 +1,27 @@
+A new src/lib/round.ts rounds shipping to the dollar, so $8.50 becomes $9.00.
+Area: new file
+
+diff --git a/apps/shop/src/lib/round.ts b/apps/shop/src/lib/round.ts
+new file mode 100644
+index 0000000..fdfb00e
+--- /dev/null
++++ b/apps/shop/src/lib/round.ts
+@@ -0,0 +1,2 @@
++/** Rounds to the nearest dollar. */
++export const toDollar = (amount: number) => Math.round(amount);
+diff --git a/apps/shop/src/lib/totals.ts b/apps/shop/src/lib/totals.ts
+index 5add305..3127811 100644
+--- a/apps/shop/src/lib/totals.ts
++++ b/apps/shop/src/lib/totals.ts
+@@ -1,8 +1,10 @@
+ import type { CartLine } from './cart-store';
+ 
+ /** Orders of $100 or more ship free; others pay a flat $8.50. */
++import { toDollar } from './round';
++
+ export function cartTotals(lines: CartLine[]) {
+   const subtotal = lines.reduce((sum, l) => sum + l.price * l.qty, 0);
+-  const shipping = subtotal === 0 || subtotal >= 100 ? 0 : 8.5;
++  const shipping = subtotal === 0 || subtotal >= 100 ? 0 : toDollar(8.5);
+   return { subtotal, shipping, total: subtotal + shipping };
+ }

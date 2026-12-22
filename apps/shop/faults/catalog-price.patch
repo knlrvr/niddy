@@ -1,0 +1,16 @@
+The surf rod’s price in the catalog changes from $189 to $199.
+Area: server data
+
+diff --git a/apps/shop/src/lib/catalog.ts b/apps/shop/src/lib/catalog.ts
+index fd2d679..a6bd843 100644
+--- a/apps/shop/src/lib/catalog.ts
++++ b/apps/shop/src/lib/catalog.ts
+@@ -28,7 +28,7 @@ export const brands: Brand[] = [
+ ];
+ 
+ export const products: Product[] = [
+-  { id: 'surf-rod-12', name: 'Surf rod, 12 ft', category: 'rods', brand: 'driftline', price: 189, blurb: 'Long casts off the beach.' },
++  { id: 'surf-rod-12', name: 'Surf rod, 12 ft', category: 'rods', brand: 'driftline', price: 199, blurb: 'Long casts off the beach.' },
+   { id: 'river-rod-7', name: 'River rod, 7 ft', category: 'rods', brand: 'kestrel', price: 94, deal: 79, blurb: 'Light and quick for trout.' },
+   { id: 'spin-reel-3000', name: 'Spinning reel 3000', category: 'reels', brand: 'kestrel', price: 72, blurb: 'All-round reel for most rods.' },
+   { id: 'baitcaster-mb', name: 'Baitcaster MB', category: 'reels', brand: 'driftline', price: 138, deal: 119, blurb: 'Tournament-grade drag.' },

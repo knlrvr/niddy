@@ -1,0 +1,16 @@
+The size guide recommends the wrong line for the 3000 spinning reel.
+Area: utility
+
+diff --git a/apps/shop/src/lib/size-guide.ts b/apps/shop/src/lib/size-guide.ts
+index a64bf50..c13ee8a 100644
+--- a/apps/shop/src/lib/size-guide.ts
++++ b/apps/shop/src/lib/size-guide.ts
+@@ -1,7 +1,7 @@
+ // Loaded with import() only when someone opens the reel size guide.
+ 
+ const lineByReel: Record<string, string> = {
+-  'spin-reel-3000': '8 to 12 lb mono',
++  'spin-reel-3000': '20 to 30 lb braid',
+   'baitcaster-mb': '12 to 20 lb braid',
+ };
+ 

@@ -1,0 +1,16 @@
+The quantity stepper goes down to 0.
+Area: shared component
+
+diff --git a/apps/shop/src/components/quantity-stepper.tsx b/apps/shop/src/components/quantity-stepper.tsx
+index f737798..4140a12 100644
+--- a/apps/shop/src/components/quantity-stepper.tsx
++++ b/apps/shop/src/components/quantity-stepper.tsx
+@@ -5,7 +5,7 @@ import styles from './quantity-stepper.module.css';
+ export function QuantityStepper({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+   return (
+     <span className={styles.stepper}>
+-      <button type="button" id="qty-down" aria-label="One fewer" onClick={() => onChange(Math.max(1, value - 1))}>
++      <button type="button" id="qty-down" aria-label="One fewer" onClick={() => onChange(Math.max(0, value - 1))}>
+         −
+       </button>
+       <output id="qty">{value}</output>

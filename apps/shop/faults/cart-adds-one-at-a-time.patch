@@ -1,0 +1,16 @@
+Adding to the cart adds one, whatever quantity was picked.
+Area: utility
+
+diff --git a/apps/shop/src/lib/cart-store.ts b/apps/shop/src/lib/cart-store.ts
+index bfd6964..c3cd14b 100644
+--- a/apps/shop/src/lib/cart-store.ts
++++ b/apps/shop/src/lib/cart-store.ts
+@@ -24,7 +24,7 @@ function write(lines: CartLine[]) {
+ export function addToCart(line: Omit<CartLine, 'qty'>, qty: number) {
+   const lines = read();
+   const existing = lines.find((l) => l.id === line.id);
+-  write(existing ? lines.map((l) => (l.id === line.id ? { ...l, qty: l.qty + qty } : l)) : [...lines, { ...line, qty }]);
++  write(existing ? lines.map((l) => (l.id === line.id ? { ...l, qty: l.qty + 1 } : l)) : [...lines, { ...line, qty: 1 }]);
+ }
+ 
+ export function removeFromCart(id: string) {

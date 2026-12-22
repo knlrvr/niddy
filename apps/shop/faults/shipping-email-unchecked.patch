@@ -1,0 +1,15 @@
+Checkout accepts any email address.
+Area: utility
+
+diff --git a/apps/shop/src/lib/validate.ts b/apps/shop/src/lib/validate.ts
+index 7f8857a..0f911a3 100644
+--- a/apps/shop/src/lib/validate.ts
++++ b/apps/shop/src/lib/validate.ts
+@@ -3,7 +3,6 @@ export type Shipping = { name: string; email: string; postcode: string };
+ export function validateShipping(form: Shipping): string[] {
+   const errors: string[] = [];
+   if (!form.name.trim()) errors.push('Enter your name.');
+-  if (!/^\S+@\S+\.\S+$/.test(form.email)) errors.push('Enter a valid email.');
+   if (!/^\d{5}$/.test(form.postcode)) errors.push('Enter a 5-digit postcode.');
+   return errors;
+ }

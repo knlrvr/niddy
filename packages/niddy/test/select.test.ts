@@ -164,3 +164,53 @@ describe('selectTests', () => {
     );
   });
 });
+
+describe('a file the map knows that server code also imports', () => {
+  // src/money.ts is in the map (the cart's client components ran it), and app/page.tsx, a server
+  // component the map doesn't know, imports it too: the home page renders prices on the server.
+  const graph: Record<string, string[]> = {
+    'src/money.ts': ['src/cart.tsx', 'src/format.ts'],
+    'src/format.ts': ['src/app/page.tsx'],
+    'src/cart.tsx': ['src/app/cart/page.tsx'],
+    'src/checkout.ts': ['src/checkout-form.tsx'],
+  };
+  const texts: Record<string, string> = {
+    'src/cart.tsx': "'use client';\nexport function Cart() {}",
+    'src/checkout-form.tsx': "'use client';\nexport function CheckoutForm() {}",
+  };
+  const options = { importersOf: (p: string) => graph[p] ?? [], read: (p: string) => texts[p] ?? '' };
+
+  test('runs everything, naming the server component and the chain to it', () => {
+    const s = selectTests(map, [change('modified', 'src/money.ts')], undefined, options);
+    assert.deepEqual(s.runAll, [
+      {
+        rule: 'server-code',
+        reason:
+          "src/money.ts (modified) is in the map, but it's also imported through src/format.ts by src/app/page.tsx: an app router file the map doesn't know is a server component, which runs on the server where niddy can't see it",
+      },
+    ]);
+  });
+
+  test("stops at 'use client' modules, which run in the browser too", () => {
+    const s = selectTests(map, [change('modified', 'src/checkout.ts')], undefined, options);
+    assert.deepEqual(s.runAll, []);
+    assert.deepEqual(ids(s), ['pays']);
+    // The cart's client component is imported by a server page, but it's hydrated in the browser.
+    const clientOnly = { ...options, importersOf: (p: string) => (p === 'src/money.ts' ? ['src/cart.tsx'] : (graph[p] ?? [])) };
+    assert.deepEqual(selectTests(map, [change('modified', 'src/money.ts')], undefined, clientOnly).runAll, []);
+  });
+
+  test("a changed 'use client' module is not followed, even into a server page", () => {
+    const m = buildMap([rec('shows', 'tests/cart.spec.ts', ['src/cart.tsx'])], map.meta);
+    const s = selectTests(m, [change('modified', 'src/cart.tsx')], undefined, options);
+    assert.deepEqual(s.runAll, []);
+    assert.deepEqual(ids(s), ['shows']);
+  });
+
+  test('a route handler importing it counts as server code too', () => {
+    const viaRoute = { ...options, importersOf: (p: string) => (p === 'src/checkout.ts' ? ['src/app/api/pay/route.ts'] : []) };
+    const s = selectTests(map, [change('modified', 'src/checkout.ts')], undefined, viaRoute);
+    assert.deepEqual(s.runAll.map((r) => r.rule), ['server-code']);
+    assert.match(s.runAll[0].reason, /imported by src\/app\/api\/pay\/route\.ts/);
+  });
+});

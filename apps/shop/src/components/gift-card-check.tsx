@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { checkGiftCard } from '../lib/api';
 import { formatPrice } from '../lib/money';
 
 export function GiftCardCheck() {
@@ -12,9 +13,8 @@ export function GiftCardCheck() {
         e.preventDefault();
         const code = String(new FormData(e.currentTarget).get('code') ?? '').trim();
         if (!code) return setResult('Enter the code on the back of your card.');
-        const response = await fetch(`/api/gift-card?code=${encodeURIComponent(code)}`);
-        const body = (await response.json()) as { balance?: number; error?: string };
-        setResult(response.ok ? `Balance: ${formatPrice(body.balance ?? 0)}` : (body.error ?? 'Something went wrong.'));
+        const reply = await checkGiftCard(code);
+        setResult(reply.ok ? `Balance: ${formatPrice(reply.balance)}` : reply.error);
       }}
     >
       <label>

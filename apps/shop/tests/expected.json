@@ -173,11 +173,13 @@
       "src/lib/cart-store.ts",
       "src/components/login-form.tsx",
       "src/components/account-tabs.tsx",
-      "src/components/sign-out-button.tsx"
+      "src/components/sign-out-button.tsx",
+      "src/lib/api.ts"
     ],
     "mustExecute": [
       "src/components/login-form.tsx",
-      "src/components/account-tabs.tsx"
+      "src/components/account-tabs.tsx",
+      "src/lib/api.ts"
     ],
     "mustNotTouch": [
       "src/components/reorder-button.tsx",
@@ -192,11 +194,13 @@
       "src/lib/cart-store.ts",
       "src/components/returns-form.tsx",
       "src/components/return-status.tsx",
-      "src/lib/returns.ts"
+      "src/lib/returns.ts",
+      "src/lib/api.ts"
     ],
     "mustExecute": [
       "src/components/returns-form.tsx",
-      "src/lib/returns.ts"
+      "src/lib/returns.ts",
+      "src/lib/api.ts"
     ],
     "mustNotTouch": [
       "src/lib/returns-store.ts",
@@ -208,10 +212,12 @@
     "mustTouch": [
       "src/components/cart-badge.tsx",
       "src/lib/cart-store.ts",
-      "src/components/return-status.tsx"
+      "src/components/return-status.tsx",
+      "src/lib/api.ts"
     ],
     "mustExecute": [
-      "src/components/return-status.tsx"
+      "src/components/return-status.tsx",
+      "src/lib/api.ts"
     ],
     "mustNotTouch": [
       "src/lib/returns-store.ts",

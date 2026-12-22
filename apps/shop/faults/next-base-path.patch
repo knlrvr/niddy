@@ -1,0 +1,15 @@
+next.config.ts moves the whole app under /shop.
+Area: config
+
+diff --git a/apps/shop/next.config.ts b/apps/shop/next.config.ts
+index 36dc450..7ff98d7 100644
+--- a/apps/shop/next.config.ts
++++ b/apps/shop/next.config.ts
+@@ -3,6 +3,7 @@ import type { NextConfig } from 'next';
+ const config: NextConfig = {
+   // niddy maps browser coverage back to source files through these maps.
+   productionBrowserSourceMaps: true,
++  basePath: '/shop',
+ };
+ 
+ export default config;

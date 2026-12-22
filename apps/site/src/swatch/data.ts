@@ -44,9 +44,9 @@ export const CHANGES: Change[] = [
     explanation: '7 tests ran this file. cart.spec.ts runs whole, because it has a beforeAll hook. The @smoke test always runs. The setup project runs too, because these tests depend on it.',
   },
   {
-    file: 'src/lib/money.ts',
-    selected: [5, 6, 7, 9, 10, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 35, 37, 41, 48, 57, 68, 70, 71, 72, 82, 83, 84],
-    explanation: '29 tests ran this file. cart.spec.ts and catalog.spec.ts run whole, because each has a beforeAll hook. The @smoke test always runs. The setup project runs too, because these tests depend on it.',
+    file: 'src/lib/local-list.ts',
+    selected: [5, 6, 7, 9, 10, 11, 13, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37, 41, 51, 56, 57, 81, 82, 83, 84],
+    explanation: '26 tests ran this file. cart.spec.ts and catalog.spec.ts run whole, because each has a beforeAll hook. The @smoke test always runs. The setup project runs too, because these tests depend on it.',
   },
   {
     file: 'src/components/size-guide-button.tsx',

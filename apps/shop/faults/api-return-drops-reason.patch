@@ -1,0 +1,16 @@
+The API client sends a return request without its reason.
+Area: API client
+
+diff --git a/apps/shop/src/lib/api.ts b/apps/shop/src/lib/api.ts
+index 8d65ffc..6c8ca01 100644
+--- a/apps/shop/src/lib/api.ts
++++ b/apps/shop/src/lib/api.ts
+@@ -13,7 +13,7 @@ export function checkGiftCard(code: string) {
+ }
+ 
+ export function requestReturn(orderId: string, reason: string) {
+-  return call<{ id: string }>('/api/returns', { method: 'POST', body: JSON.stringify({ orderId, reason }) });
++  return call<{ id: string }>('/api/returns', { method: 'POST', body: JSON.stringify({ orderId }) });
+ }
+ 
+ export function returnStatus(id: string) {

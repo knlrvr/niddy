@@ -1,0 +1,14 @@
+The gift card route reports balances in cents.
+Area: API route
+
+diff --git a/apps/shop/src/app/api/gift-card/route.ts b/apps/shop/src/app/api/gift-card/route.ts
+index 695d4b7..29fcb7a 100644
+--- a/apps/shop/src/app/api/gift-card/route.ts
++++ b/apps/shop/src/app/api/gift-card/route.ts
+@@ -3,5 +3,5 @@ const balances: Record<string, number> = { 'TROUT-2026': 50, 'SURF-0001': 12.5 }
+ export function GET(request: Request) {
+   const code = new URL(request.url).searchParams.get('code')?.trim().toUpperCase() ?? '';
+   if (!(code in balances)) return Response.json({ error: 'We don’t recognize that code.' }, { status: 404 });
+-  return Response.json({ code, balance: balances[code] });
++  return Response.json({ code, balance: balances[code] * 100 });
+ }

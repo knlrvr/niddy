@@ -1,0 +1,16 @@
+The FAQ’s shipping answer says $150.
+Area: server data
+
+diff --git a/apps/shop/src/lib/content.ts b/apps/shop/src/lib/content.ts
+index e3ea401..5b6d7e3 100644
+--- a/apps/shop/src/lib/content.ts
++++ b/apps/shop/src/lib/content.ts
+@@ -37,7 +37,7 @@ export const stores: Store[] = [
+ ];
+ 
+ export const faqs: Faq[] = [
+-  { id: 'shipping', question: 'How much is shipping?', answer: 'Free over $100, otherwise $8.50.' },
++  { id: 'shipping', question: 'How much is shipping?', answer: 'Free over $150, otherwise $8.50.' },
+   { id: 'returns', question: 'Can I return something?', answer: 'Yes, within 30 days of delivery.' },
+   { id: 'licenses', question: 'Do you sell fishing licenses?', answer: 'In store only, at every location.' },
+ ];
