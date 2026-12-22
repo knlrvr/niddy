@@ -15,7 +15,8 @@
 //   Markdown outside the project directory.
 // - Any other file the map doesn't know (a new file, a type-only file, a CSS module) links
 //   through the files that import it: it selects the tests that touched its importers, found
-//   through the import scan (imports.ts), and test files that import it run whole. Every chain of
+//   through the import scan (imports.ts), and test files that import it run whole. That's how a
+//   test helper selects every spec that imports it, directly or through other helpers. Every chain of
 //   importers has to reach the map or a test file. If one ends at a file no test ran, or nothing
 //   imports it, or the file was deleted, everything runs.
 
@@ -71,7 +72,8 @@ export type SelectOptions = {
   importersOf?: (projectPath: string) => string[];
 };
 
-type Link = { ok: true; tests: Map<string, string>; testFiles: string[] } | { ok: false; reason: RunAllReason };
+/** Tests by ID, and test files to run whole, each with its reason. */
+type Link = { ok: true; tests: Map<string, string>; testFiles: Map<string, string> } | { ok: false; reason: RunAllReason };
 
 /**
  * Follows a file the map doesn't know up through its importers. Each importer the map knows gives
@@ -89,7 +91,7 @@ function linkThroughImporters(
   const through = new Map<string, string>(); // file -> the file it imports on the way to `start`
   const queue = [start];
   const tests = new Map<string, string>();
-  const testFiles: string[] = [];
+  const testFiles = new Map<string, string>();
   const chain = (file: string) => {
     const hops: string[] = [];
     for (let f = through.get(file); f && f !== start; f = through.get(f)) hops.push(f);
@@ -99,7 +101,7 @@ function linkThroughImporters(
     const file = queue.shift()!;
     if (file !== start) {
       if (isTestFile(file)) {
-        testFiles.push(file);
+        testFiles.set(file, `it imports ${describe(change)}${chain(file)}`);
         continue;
       }
       if (map.files[file]?.length) {
@@ -198,7 +200,7 @@ export function selectTests(
         continue;
       }
       for (const [id, reason] of link.tests) add(id, reason);
-      for (const file of link.testFiles) addFile(file, `it imports ${describe(change)}`);
+      for (const [file, reason] of link.testFiles) addFile(file, reason);
       continue;
     }
     codeChanged = true;

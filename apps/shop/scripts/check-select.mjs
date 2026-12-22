@@ -5,7 +5,9 @@
 //   - one that only edits the README must select the @smoke tests and nothing else;
 //   - one that edits an API route must run everything, naming the server-code rule;
 //   - one that moves the free-shipping threshold into a new file, which totals.ts imports, must
-//     select the same tests as the first: the new file links through its importer.
+//     select the same tests as the first: the new file links through its importer;
+//   - one that edits the shared test helpers (tests/helpers.ts) must run every test file that
+//     imports them, and only those.
 //
 // Run after the suite. The pull requests are made in a throwaway clone of this repo at HEAD, so
 // the working tree here is never touched: the run's map is saved there as HEAD's, the files are
@@ -45,6 +47,14 @@ let docsOnly;
 let apiRoute;
 let newFile;
 const added = 'src/lib/free-shipping.ts';
+let helperChange;
+const helpers = 'tests/helpers.ts';
+// The test files that import the helpers, found by reading them rather than through niddy's scan.
+const helperUsers = fs
+  .readdirSync(path.join(root, 'tests'))
+  .filter((f) => /\.ts$/.test(f) && /from '\.\/helpers'/.test(fs.readFileSync(path.join(root, 'tests', f), 'utf8')))
+  .map((f) => `tests/${f}`)
+  .sort();
 const route = 'src/app/api/products/route.ts';
 try {
   const clone = path.join(tmp, 'repo');
@@ -80,6 +90,12 @@ try {
     `import { FREE_SHIPPING_FROM } from './free-shipping';\n${before.replace('subtotal >= 100', 'subtotal >= FREE_SHIPPING_FROM')}`,
   );
   newFile = select();
+
+  // The fifth only edits the shared test helpers.
+  execFileSync('git', ['-C', clone, 'checkout', '-q', '--', '.']);
+  fs.rmSync(path.join(app, added));
+  fs.appendFileSync(path.join(app, helpers), '\n// A helper change.\n');
+  helperChange = select();
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
@@ -114,6 +130,12 @@ if (JSON.stringify(newSelected) !== JSON.stringify(selected)) problems.push(`a n
 const linked = newFile.tests.filter((t) => t.reasons.some((r) => r.includes(`imports ${added} (added)`))).length;
 if (linked === 0) problems.push(`no test was linked to ${added} through ${changed}`);
 
+const helperFiles = helperChange.files.map((f) => f.file).sort();
+if (helperChange.runAll.length) problems.push(`a helper change ran everything: ${helperChange.runAll.map((r) => r.reason).join('; ')}`);
+if (helperUsers.length === 0 || JSON.stringify(helperFiles) !== JSON.stringify(helperUsers)) {
+  problems.push(`a helper change ran ${helperFiles.join(', ') || 'no files'}, not the files that import it: ${helperUsers.join(', ')}`);
+}
+
 if (problems.length || selected.length === 0) {
   console.error(`niddy select on a change to ${changed} is wrong: ${problems.join('. ') || 'it selected nothing'}.`);
   process.exit(1);
@@ -123,4 +145,5 @@ console.log(
 );
 console.log(`Changing only the README selects the ${smoke.length} @smoke test(s) and nothing else.`);
 console.log(`Adding ${added}, imported by ${changed}, links through it: the same ${newSelected.length} tests, ${linked} of them for the new file.`);
+console.log(`Changing ${helpers} runs the ${helperFiles.length} test files that import it, and no others.`);
 console.log(`Changing an API route (${route}) runs everything: ${apiRoute.runAll[0].reason} [server-code].`);
