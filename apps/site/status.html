@@ -22,6 +22,7 @@
         <nav id="site-nav" class="site-nav" aria-label="Main">
           <a href="/#how">How it works</a>
           <a href="/#audit">The audit</a>
+          <a href="/#flaky">Flaky tests</a>
           <a href="/status.html" aria-current="page">Roadmap</a>
           <a href="/docs.html">Docs</a>
           <a data-repo-link href="#" rel="noopener">GitHub</a>
@@ -35,7 +36,7 @@
       <section class="band docs-head" data-index="01" aria-labelledby="status-title">
           <p class="label"><span class="dot" aria-hidden="true"></span>Roadmap</p>
           <h1 id="status-title">Where it stands</h1>
-          <p class="lede">niddy 0.1 is a prototype on npm. Here's what works today, what's next, and what comes later.</p>
+          <p class="lede">niddy 0.2 is a prototype on npm. Here's what works today, what's next, and what comes later.</p>
       </section>
 
       <section class="band status" data-index="02" aria-label="Roadmap">
@@ -48,9 +49,10 @@
           <li class="is-done"><p><strong>Reports</strong>: Markdown or a self-contained HTML page with the pick, the reasons, the time saved and the audit.</p></li>
           <li class="is-done"><p><strong>A GitHub Action</strong>: records maps on main, picks and reports on pull requests, and keeps the audit on a branch of your repository.</p></li>
           <li class="is-done"><p><strong>On npm</strong>: <code>npm install -D niddy</code>.</p></li>
+          <li class="is-done"><p><strong>Explain</strong>: <code>npx niddy flake repro</code> reruns a flaky test until it has passing and failing runs, and <code>npx niddy flake explain</code> gives its most likely explanation, with the evidence and a confidence label. <code>flake verify</code> tests it by delaying a response.</p></li>
+          <li class="is-done"><p><strong>Connect</strong>: the audit labels misses in tests niddy has seen flake, pull request reports mark known-flaky tests with their most likely explanation, and <code>npx niddy flake clusters</code> groups flaky tests by cause and points at the files they share.</p></li>
           <li class="is-next"><p><strong>Measured on real repositories</strong>: merged pull requests from open-source apps replayed, to measure how much test time niddy skips.</p></li>
-          <li class="is-later"><p><strong>Explain</strong>: the likely cause of a flaky test, from its passing and failing runs.</p></li>
-          <li class="is-later"><p><strong>Connect</strong>: tests, code and failure history together on the pull request.</p></li>
+          <li class="is-later"><p><strong>Explain on real flaky tests</strong>: checked against flaky tests in open-source apps and the commits that fixed them.</p></li>
         </ul>
       </section>
     </main>
@@ -66,7 +68,7 @@
             </svg>
             <span>niddy</span>
           </a>
-          <p>Evidence-based test selection for Playwright. Free and open source, with no hosted service.</p>
+          <p>Evidence-based test selection and flaky-test analysis for Playwright. Free and open source, with no hosted service.</p>
         </div>
 
         <nav class="footer-links" aria-labelledby="footer-project">
@@ -75,6 +77,7 @@
             <li><a href="/">Overview</a></li>
             <li><a href="/#how">How it works</a></li>
             <li><a href="/#audit">The audit</a></li>
+            <li><a href="/#flaky">Flaky tests</a></li>
             <li><a href="/status.html">Roadmap</a></li>
             <li><a href="/docs.html">Quickstart</a></li>
           </ul>

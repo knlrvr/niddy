@@ -1059,6 +1059,30 @@ h1 .quiet {
   color: var(--on-ink-muted);
 }
 
+/* ---------- Flaky tests ---------- */
+
+.flaky-copy {
+  display: grid;
+  gap: 18px;
+}
+
+.flaky-copy p:not(.label) {
+  color: var(--graphite);
+}
+
+/* The report card stays dark on this light band. */
+.flaky .report {
+  color: var(--on-ink);
+}
+
+.flaky .report .label-quiet {
+  color: var(--on-ink-muted);
+}
+
+.flaky .report-rows dt {
+  font-size: 13px;
+}
+
 /* ---------- Records ---------- */
 
 .records-columns {

@@ -96,7 +96,7 @@ function flags(name) {
 }
 
 function usage(code = 0) {
-  console.log(`niddy: records which source files each Playwright test runs
+  console.log(`niddy: picks the Playwright tests a change can affect, audits the pick, and explains flaky tests
 
 Usage:
   npx niddy map [--run <name>] [--dir <path>] [--json]   show each test and the files it touched
