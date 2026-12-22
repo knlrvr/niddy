@@ -548,6 +548,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
         evaluated: sorted(new Set([...sets.evaluated].filter((f) => !sets.executed.has(f)))),
         touched: sorted(new Set([...sets.executed, ...sets.evaluated])),
         unmappedScripts: sorted(sets.unmappedScripts),
+        sourceMaps: sorted(sets.sourceMaps),
         errors,
         env: { playwright: testInfo.config.version, browser: context.browser()?.version() ?? null },
       };

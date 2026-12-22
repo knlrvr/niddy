@@ -69,6 +69,8 @@ test('niddy record names the map after the current commit, and notes uncommitted
     const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo, encoding: 'utf8' });
     git('init', '-q');
     fs.writeFileSync(path.join(repo, 'a.txt'), 'a');
+    fs.writeFileSync(path.join(repo, 'package-lock.json'), '{}');
+    fs.writeFileSync(path.join(repo, 'vite.config.ts'), 'export default {};');
     git('add', '.');
     git('commit', '-qm', 'first');
     git('remote', 'add', 'origin', 'https://user:secret@example.com/owner/repo.git');
@@ -77,7 +79,11 @@ test('niddy record names the map after the current commit, and notes uncommitted
 
     // .niddy itself is untracked here, so the tree counts as changed.
     const env = { ...process.env, GITHUB_REPOSITORY: '' };
-    const run = spawnSync(process.execPath, [cli, 'record'], { cwd: repo, encoding: 'utf8', env });
+    const run = spawnSync(process.execPath, [cli, 'record', '--build-env', 'BUILD_FLAVOR', '--build-input', '.env'], {
+      cwd: repo,
+      encoding: 'utf8',
+      env: { ...env, BUILD_FLAVOR: 'secret-flavor' },
+    });
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /uncommitted changes/);
     const shown = spawnSync(process.execPath, [cli, 'map', '--map', path.join(repo, '.niddy', 'maps', `${head}.json.gz`)], { cwd: repo, encoding: 'utf8' });
@@ -87,6 +93,11 @@ test('niddy record names the map after the current commit, and notes uncommitted
     const meta = readMap(path.join(repo, '.niddy', 'maps', `${head}.json.gz`)).meta;
     assert.equal(meta.repository, 'example.com/owner/repo');
     assert.equal(meta.dirty, true);
+    assert.equal(meta.lockfile?.path, 'package-lock.json');
+    assert.deepEqual(Object.keys(meta.build?.inputs ?? {}), ['env:BUILD_FLAVOR', 'file:.env', 'file:vite.config.ts']);
+    assert.equal(meta.build?.inputs['file:.env'], 'missing');
+    assert.match(run.stdout, /Build fingerprint [0-9a-f]{12} from 3 inputs; lockfile package-lock\.json\./);
+    assert.ok(!fs.readFileSync(path.join(repo, '.niddy', 'maps', `${head}.json.gz`)).includes('secret-flavor'));
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
   }

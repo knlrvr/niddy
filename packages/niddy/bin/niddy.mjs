@@ -9,7 +9,11 @@
 //     shape for both: each test with the files it touched, and each file with its tests.
 //
 //   npx niddy record [--run <name>] [--dir <path>] [--commit <sha>] [--repo <name>] [--out <file>]
-//     Gathers a run into one map for the current commit, at <dir>/maps/<commit>.json.gz.
+//                    [--build-input <file>]... [--build-env <name>]...
+//     Gathers a run into one map for the current commit, at <dir>/maps/<commit>.json.gz, with the
+//     lockfile's hash and a fingerprint of the build's inputs (see src/fingerprint.ts). Run it from
+//     the directory the tests ran in. --build-input and --build-env add files and environment
+//     variables the build reads; environment values are hashed, never stored.
 //
 //   npx niddy doctor [--config <file>] [--run <name>]
 //     Checks the project's niddy setup and the last run's records. See src/doctor.ts.
@@ -23,6 +27,11 @@ function flag(name, fallback) {
   return i >= 0 ? rest[i + 1] : fallback;
 }
 
+/** Every value of a flag that can be given more than once. */
+function flags(name) {
+  return rest.flatMap((arg, i) => (arg === `--${name}` && rest[i + 1] !== undefined ? [rest[i + 1]] : []));
+}
+
 function usage(code = 0) {
   console.log(`niddy: records which source files each Playwright test runs
 
@@ -30,6 +39,7 @@ Usage:
   npx niddy map [--run <name>] [--dir <path>] [--json]   show each test and the files it touched
   npx niddy map --map <file> [--json]                    the same, from a map that niddy record wrote
   npx niddy record [--run <name>] [--commit <sha>]       save the run as a map for this commit
+         [--build-input <file>] [--build-env <name>]     more files and env vars the build reads
   npx niddy doctor [--config <file>] [--run <name>]      check the setup and the last run's records
   npx niddy help                                         show this message
 
@@ -38,6 +48,7 @@ Recording happens in your tests: import { test, expect } from 'niddy/playwright'
 }
 
 const cm = await import('../src/coverage-map.ts');
+const fp = await import('../src/fingerprint.ts');
 
 function loadRun() {
   const dir = path.resolve(flag('dir', '.niddy'));
@@ -68,7 +79,7 @@ function map() {
   if (mapFile) return printMap(readMapOrExit(path.resolve(mapFile)), `map ${mapFile}`);
   const { run, records } = loadRun();
   // The same shape for a run and a map, so the two can be compared.
-  if (rest.includes('--json')) return printMap(cm.buildMap(records, { commit: null, dirty: null, repository: null, run, collectorVersion: cm.collectorVersion() }));
+  if (rest.includes('--json')) return printMap(cm.buildMap(records, { ...unknownBuild, commit: null, dirty: null, repository: null, run, collectorVersion: cm.collectorVersion() }));
 
   const files = new Set(records.flatMap((r) => r.touched));
   const tests = new Set(records.map(cm.testKey));
@@ -85,8 +96,11 @@ function map() {
   }
   // The inverse view is the one selection will use: changed file -> tests to run. A test counts
   // once, whichever of its attempts touched the file.
-  printFiles(cm.buildMap(records, { commit: null, dirty: null, repository: null, run, collectorVersion: '' }));
+  printFiles(cm.buildMap(records, { ...unknownBuild, commit: null, dirty: null, repository: null, run, collectorVersion: '' }));
 }
+
+// A run read on its own says nothing about the build it ran against.
+const unknownBuild = { lockfile: null, build: null };
 
 function printFiles(m) {
   console.log('\nTests per source file:');
@@ -121,7 +135,8 @@ const shown = (file) => (path.relative(process.cwd(), file).startsWith('..') ? f
 
 function record() {
   const { dir, run, records } = loadRun();
-  const state = cm.gitState(process.cwd());
+  const root = process.cwd();
+  const state = cm.gitState(root);
   const commit = flag('commit', state.commit);
   if (!commit) {
     console.error('No git commit found here. Pass --commit <sha>.');
@@ -134,6 +149,8 @@ function record() {
     repository: flag('repo', state.repository),
     run,
     collectorVersion: cm.collectorVersion(),
+    lockfile: fp.hashLockfile(root, cm.gitRoot(root) ?? undefined),
+    build: fp.fingerprintBuild(root, { files: flags('build-input'), env: flags('build-env') }),
   });
   const out = path.resolve(flag('out', path.join(dir, 'maps', `${commit}.json.gz`)));
   cm.writeMap(out, m);
@@ -142,6 +159,10 @@ function record() {
   console.log(
     `niddy record: ${tests.length} tests and ${Object.keys(m.files).length} source files from run "${run}" -> ${shown(out)}` +
       (incomplete ? `\n${incomplete} test(s) have incomplete coverage. Selection will always run them.` : ''),
+  );
+  console.log(
+    `Build fingerprint ${m.meta.build.fingerprint.slice(0, 12)} from ${Object.keys(m.meta.build.inputs).length} inputs; ` +
+      (m.meta.lockfile ? `lockfile ${m.meta.lockfile.path}.` : 'no lockfile found.'),
   );
   if (m.meta.dirty) console.log('The working tree has uncommitted changes, so this map may not match the commit.');
 }

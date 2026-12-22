@@ -18,17 +18,26 @@ const tmp = () => {
 
 function rec(id: string, retry: number, status: string, touched: string[], extra: Partial<RunRecord> = {}): RunRecord {
   return {
-    schema: 3,
+    schema: 4,
     test: { id, file: 'tests/cart.spec.ts', titlePath: [id], project: 'chromium' },
     attempt: { retry, status, durationMs: 100 + retry },
     incomplete: false,
     touched,
     env: { playwright: '1.66.1', browser: '161.0.8219.4' },
+    sourceMaps: ['beside relative'],
     ...extra,
   };
 }
 
-const meta = { commit: 'abc123', dirty: false, repository: 'github.com/owner/repo', run: 'snapshot', collectorVersion: '0.0.0' };
+const meta = {
+  commit: 'abc123',
+  dirty: false,
+  repository: 'github.com/owner/repo',
+  run: 'snapshot',
+  collectorVersion: '0.0.0',
+  lockfile: { path: 'package-lock.json', hash: 'abc' },
+  build: { fingerprint: 'def', inputs: { 'bundler:vite': '7.0.0' } },
+};
 
 describe('buildMap', () => {
   test("merges a test's attempts: files from any attempt, incomplete if any was, status and duration from the latest", () => {
@@ -67,6 +76,13 @@ describe('buildMap', () => {
     assert.equal(mixed.meta.browserVersion, '161.0.8219.4, 162.0.1');
     const old = buildMap([rec('a', 0, 'passed', [], { schema: 2, env: undefined })], meta);
     assert.equal(old.meta.playwrightVersion, null);
+  });
+
+  test("gathers the run's source-map kinds, and says it can't tell when a record is too old to say", () => {
+    const map = buildMap([rec('a', 0, 'passed', []), rec('b', 0, 'passed', [], { sourceMaps: ['named turbopack://[project]', 'beside relative'] })], meta);
+    assert.deepEqual(map.meta.sourceMapIdentity, ['beside relative', 'named turbopack://[project]']);
+    const mixed = buildMap([rec('a', 0, 'passed', []), rec('b', 0, 'passed', [], { schema: 3, sourceMaps: undefined })], meta);
+    assert.equal(mixed.meta.sourceMapIdentity, null);
   });
 });
 
