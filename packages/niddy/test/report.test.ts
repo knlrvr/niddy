@@ -9,12 +9,12 @@ import type { LedgerEntry } from '../src/audit.ts';
 import { knownFlaky } from '../src/classify.ts';
 import { auditStats } from '../src/confidence.ts';
 import type { CoverageMap } from '../src/coverage-map.ts';
-import { pullRequestReport, type ReportInput } from '../src/report.ts';
+import { htmlReport, pullRequestReport, type ReportInput } from '../src/report.ts';
 import { runPlan } from '../src/sampling.ts';
 import type { Selection } from '../src/select.ts';
 
-function matchesSnapshot(name: string, actual: string) {
-  const file = fileURLToPath(new URL(`./snapshots/${name}.md`, import.meta.url));
+function matchesSnapshot(name: string, actual: string, extension = 'md') {
+  const file = fileURLToPath(new URL(`./snapshots/${name}.${extension}`, import.meta.url));
   if (process.env.UPDATE_SNAPSHOTS) {
     fs.mkdirSync(new URL('./snapshots/', import.meta.url), { recursive: true });
     fs.writeFileSync(file, actual);
@@ -122,6 +122,49 @@ describe('pullRequestReport', () => {
   test('without a map: every test runs, with nothing to count', () => {
     const noMap: Selection = { runAll: [{ rule: 'no-map', reason: 'No readable map in .niddy/maps.' }], tests: [], files: [], ignored: [], total: 0 };
     matchesSnapshot('report-no-map', pullRequestReport(input({ selection: noMap, map: null, time: null })));
+  });
+});
+
+/** Each opened element is closed, in order: void elements aside. */
+function balanced(page: string): string[] {
+  const stack: string[] = [];
+  const problems: string[] = [];
+  for (const [, close, name] of page.matchAll(/<(\/?)([a-z][a-z0-9]*)\b[^>]*>/g)) {
+    if (['meta', 'br', 'html'].includes(name) && !close) continue;
+    if (name === 'html') continue;
+    if (!close) stack.push(name);
+    else if (stack.pop() !== name) problems.push(`</${name}> closes the wrong element`);
+  }
+  return [...problems, ...stack.map((n) => `<${n}> is never closed`)];
+}
+
+describe('htmlReport', () => {
+  test('renders the same content as one HTML page', () => {
+    matchesSnapshot('report-selective', htmlReport(input()), 'html');
+    const runAll: Selection = { ...selection, runAll: [{ rule: 'dependencies', reason: 'package-lock.json changed' }], tests: [], files: [] };
+    matchesSnapshot('report-run-all', htmlReport(input({ selection: runAll })), 'html');
+  });
+
+  test('needs nothing from outside the file: no scripts, links, images, fonts or imports', () => {
+    const page = htmlReport(input());
+    for (const outside of [/<script/i, /<link/i, /<img/i, /<iframe/i, /\ssrc=/i, /\shref=/i, /@import/i, /url\(/i, /https?:\/\//i]) {
+      assert.doesNotMatch(page, outside);
+    }
+    assert.deepEqual(balanced(page), []);
+    assert.deepEqual(balanced(htmlReport(input({ selection: { ...selection, runAll: [{ rule: 'config', reason: 'x' }] } }))), []);
+  });
+
+  test('a title or path with markup in it is shown as text, never run', () => {
+    const hostile: Selection = {
+      ...selection,
+      files: [],
+      tests: [{ id: 'x', file: 'tests/<b>.spec.ts', titlePath: ['<script>alert("hi")</script> & more'], project: "it's", reasons: ['touched <img onerror=x>'] }],
+    };
+    const page = htmlReport(input({ selection: hostile, map: null }));
+    assert.match(page, /<code>tests\/&lt;b&gt;\.spec\.ts<\/code> › &lt;script&gt;alert\(&quot;hi&quot;\)&lt;\/script&gt; &amp; more <span class="project">\[it&#39;s\]<\/span>/);
+    assert.match(page, /touched &lt;img onerror=x&gt;/);
+    assert.doesNotMatch(page, /<script|<img/);
+    assert.deepEqual(balanced(page), []);
   });
 });
 

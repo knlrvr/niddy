@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>niddy: all 7 tests run</title>
+<style>
+:root { color-scheme: light dark; --fg: #1d232a; --muted: #5b6672; --line: #d8dee4; --bg: #ffffff; --band: #f4f6f8; --accent: #2f6f8f; }
+@media (prefers-color-scheme: dark) { :root { --fg: #e6e9ec; --muted: #9aa5b1; --line: #2f3a45; --bg: #12171c; --band: #1a2128; --accent: #7fb8d4; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 64rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+h1 { font-size: 1.6rem; margin: 0 0 0.5rem; }
+h2 { font-size: 1.15rem; margin: 2rem 0 0.75rem; }
+p { margin: 0 0 1rem; }
+.plan { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: 0.45rem 0.75rem; border-bottom: 1px solid var(--line); }
+.summary th { width: 11rem; color: var(--muted); font-weight: 600; }
+thead th { background: var(--band); }
+code { font: 0.9em/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.project, .whole { color: var(--muted); }
+ul { padding-left: 1.25rem; margin: 0; }
+li { margin: 0.2rem 0; }
+details summary { cursor: pointer; color: var(--accent); }
+details ul { margin-top: 0.5rem; }
+footer { margin-top: 3rem; color: var(--muted); font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>niddy: all 7 tests run</h1>
+<table class="summary">
+<tbody>
+<tr><th scope="row">Audit</th><td>1 raw miss across 4 audits where niddy would have skipped tests (95% upper bound on the miss rate: 75.1%)</td></tr>
+<tr><th scope="row">Misses by label</th><td>0 likely flaky, 1 likely regression, 0 unclear</td></tr>
+<tr><th scope="row">Fallback</th><td>the whole suite in 1 of 5 audits (20.0%): dependencies 1</td></tr>
+</tbody>
+</table>
+<h2>Why everything runs</h2>
+<ul>
+<li>package-lock.json changed (<code>dependencies</code>)</li>
+</ul>
+<footer>Written by niddy select --report.</footer>
+</main>
+</body>
+</html>
