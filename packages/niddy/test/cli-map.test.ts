@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { readMap } from '../src/coverage-map.ts';
 
 const cli = fileURLToPath(new URL('../bin/niddy.mjs', import.meta.url));
+const repoModules = fileURLToPath(new URL('../../../node_modules', import.meta.url));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-cli-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -108,10 +109,16 @@ test('niddy select lists the tests a change touched, with reasons, and runs ever
   try {
     const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo, encoding: 'utf8' });
     git('init', '-q');
-    fs.writeFileSync(path.join(repo, '.gitignore'), '.niddy/\n');
+    fs.writeFileSync(path.join(repo, '.gitignore'), '.niddy/\nnode_modules\n');
     fs.mkdirSync(path.join(repo, 'src'));
     fs.writeFileSync(path.join(repo, 'src', 'cart.ts'), 'cart');
     fs.writeFileSync(path.join(repo, 'src', 'price.ts'), 'price');
+    // A Playwright project, so select can list the suite. The repo's node_modules resolve it.
+    fs.symlinkSync(repoModules, path.join(repo, 'node_modules'), 'dir');
+    fs.writeFileSync(path.join(repo, 'package.json'), '{ "type": "module" }');
+    fs.writeFileSync(path.join(repo, 'playwright.config.ts'), "export default { testDir: 'tests' };\n");
+    fs.mkdirSync(path.join(repo, 'tests'));
+    fs.writeFileSync(path.join(repo, 'tests', 'cart.spec.ts'), "import { test } from '@playwright/test';\ntest('adds a reel', () => {});\n");
     git('add', '.');
     git('commit', '-qm', 'first');
     const head = git('rev-parse', 'HEAD').stdout.trim();
@@ -138,6 +145,15 @@ test('niddy select lists the tests a change touched, with reasons, and runs ever
     assert.deepEqual(json.tests.map((t: { id: string }) => t.id), ['t-flaky']);
     assert.deepEqual(json.changes.map((c: { path: string }) => c.path), ['src/price.ts']);
     assert.equal(json.map.commit, head);
+
+    // A Playwright config that fails to load: the suite can't be listed, so everything runs.
+    fs.writeFileSync(path.join(repo, 'playwright.config.ts'), "throw new Error('broken config');\n");
+    git('commit', '-qam', 'broken config');
+    fs.renameSync(path.join(repo, '.niddy', 'maps', `${head}.json.gz`), path.join(repo, '.niddy', 'maps', `${git('rev-parse', 'HEAD').stdout.trim()}.json.gz`));
+    const unlisted = JSON.parse(select('--base', 'HEAD', '--json').stdout);
+    assert.deepEqual(unlisted.runAll.map((r: { rule: string }) => r.rule), ['no-listing']);
+    assert.match(unlisted.runAll[0].reason, /broken config/);
+    assert.deepEqual(unlisted.tests, []);
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
   }

@@ -64,6 +64,8 @@ function readAliases(projectDir: string): Aliases {
 export class ImportGraph {
   /** By project path: the project paths of the files that import it. */
   private importers = new Map<string, Set<string>>();
+  /** By project path: the project paths of the files it imports. */
+  private imports = new Map<string, Set<string>>();
   readonly files: Set<string>;
 
   /** `files` maps each project path to its text. */
@@ -73,7 +75,9 @@ export class ImportGraph {
       if (file.endsWith('.json')) continue;
       for (const spec of specifiers(text)) {
         const target = this.resolve(file, spec, aliases);
-        if (target && target !== file) this.importers.set(target, (this.importers.get(target) ?? new Set()).add(file));
+        if (!target || target === file) continue;
+        this.importers.set(target, (this.importers.get(target) ?? new Set()).add(file));
+        this.imports.set(file, (this.imports.get(file) ?? new Set()).add(target));
       }
     }
   }
@@ -81,6 +85,11 @@ export class ImportGraph {
   /** The files that import `file` directly, sorted. */
   importersOf(file: string): string[] {
     return [...(this.importers.get(file) ?? [])].sort();
+  }
+
+  /** The project files `file` imports directly, sorted. */
+  importsOf(file: string): string[] {
+    return [...(this.imports.get(file) ?? [])].sort();
   }
 
   private resolve(from: string, spec: string, aliases: Aliases): string | null {

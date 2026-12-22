@@ -1,10 +1,11 @@
-// A Playwright reporter for `niddy doctor`. Run with `playwright test --list`, it writes what the
-// doctor needs to NIDDY_DOCTOR_OUT: the resolved config (Playwright's own loader read it, so
-// TypeScript configs, presets and `devices` all resolve the same way they do in a real run) and
-// every test with its project. --list runs neither globalSetup nor the web server.
+// A Playwright reporter for `niddy doctor` and `niddy select`. Run with `playwright test --list`,
+// it writes what they need to NIDDY_DOCTOR_OUT: the resolved config (Playwright's own loader read
+// it, so TypeScript configs, presets and `devices` all resolve the same way they do in a real
+// run), each project's dependencies, and every test with its project and the describe blocks
+// around it. --list runs neither globalSetup nor the web server.
 
 import fs from 'node:fs';
-import type { FullConfig, Reporter, Suite } from '@playwright/test/reporter';
+import type { FullConfig, Reporter, Suite, TestCase } from '@playwright/test/reporter';
 
 export type DoctorProject = {
   name: string;
@@ -13,9 +14,25 @@ export type DoctorProject = {
   distDir: string;
   publicPath: string;
   outDir: string;
+  /** Projects that run before this one. */
+  dependencies: string[];
+  /** A project that runs after this one and its dependents. */
+  teardown: string | null;
 };
 
-export type DoctorTest = { id: string; project: string; file: string; title: string; skipped: boolean };
+export type DoctorTest = {
+  id: string;
+  project: string;
+  /** Absolute. */
+  file: string;
+  /** The describe titles and the test's own, joined with ›. */
+  title: string;
+  /** The describe titles and the test's own. */
+  titlePath: string[];
+  /** The line of each describe() call around the test, outermost first. */
+  describeLines: number[];
+  skipped: boolean;
+};
 
 export type DoctorListing = {
   configFile: string | undefined;
@@ -57,6 +74,8 @@ export default class DoctorReporter implements Reporter {
           distDir: use.niddyDistDir ?? 'dist',
           publicPath: use.niddyPublicPath ?? '/',
           outDir: use.niddyOutDir ?? '.niddy',
+          dependencies: p.dependencies ?? [],
+          teardown: p.teardown ?? null,
         };
       }),
       tests: suite.allTests().map((t) => ({
@@ -64,9 +83,18 @@ export default class DoctorReporter implements Reporter {
         project: t.parent.project()?.name ?? '',
         file: t.location.file,
         title: t.titlePath().slice(3).join(' › '),
+        titlePath: t.titlePath().slice(3),
+        describeLines: describeLines(t),
         skipped: t.expectedStatus === 'skipped',
       })),
     };
     fs.writeFileSync(out, JSON.stringify(listing));
   }
+}
+
+/** The lines of the describe() calls around a test, outermost first. */
+function describeLines(t: TestCase): number[] {
+  const lines: number[] = [];
+  for (let s: Suite | undefined = t.parent; s && s.type === 'describe'; s = s.parent) if (s.location) lines.unshift(s.location.line);
+  return lines;
 }
