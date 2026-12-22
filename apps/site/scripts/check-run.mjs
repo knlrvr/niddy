@@ -65,7 +65,7 @@ try {
 
   /** Runs the selection and gives what ran, by its records, and niddy's output. */
   const runSelection = () => {
-    const result = spawnSync(process.execPath, [niddy, 'select', '--base', head, '--run'], { cwd: app, encoding: 'utf8', env: quietEnv });
+    const result = spawnSync(process.execPath, [niddy, 'select', '--base', head, '--run', '--mode', 'selective'], { cwd: app, encoding: 'utf8', env: quietEnv });
     const ran = new Set(readRun(path.join(app, '.niddy', 'runs', 'snapshot')).map(key));
     return { status: result.status, out: `${result.stdout}\n${result.stderr}`, ran };
   };

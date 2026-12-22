@@ -233,7 +233,8 @@
           <li class="is-done"><p><strong>Audit ledger</strong>: after a full run, <code>npx niddy audit</code> adds a line with the selection niddy would have made, the run's result and every failure in a test it would have skipped. Lines are only ever added, each names the hash of the one before, and niddy won't add to a ledger whose earlier lines were changed.</p></li>
           <li class="is-done"><p><strong>Misses classified, never erased</strong>: each raw miss is labelled likely flaky, likely regression or unclear from that test's earlier runs on main, by rules written down in <code>src/classify.ts</code>. The labels are kept in a file of their own, and the raw count is always shown beside them.</p></li>
           <li class="is-done"><p><strong>Confidence bound and fallback rate</strong>: every audit prints an exact (Clopper–Pearson) 95% upper bound on the share of audits with a miss, counting only those where niddy would have skipped tests, and how often it would have run the whole suite instead, by rule.</p></li>
-          <li class="is-next"><p><strong>Permanent shadow audit</strong>: shadow mode and pull request sampling, and the pull request report.</p></li>
+          <li class="is-done"><p><strong>Shadow mode first</strong>: a new repo starts in shadow mode, where <code>niddy select --run</code> shows the selection but runs everything. Selective mode runs the selection, except on a share of pull requests (10% by default) picked for audit by a hash of their number, which run the whole suite. Every merge to main is audited.</p></li>
+          <li class="is-next"><p><strong>The pull request report</strong>: test time avoided, and the audit's running result, in a comment and an HTML page.</p></li>
           <li class="is-later"><p><strong>Flake explanations</strong>, once selection is in real use.</p></li>
         </ul>
       </section>
