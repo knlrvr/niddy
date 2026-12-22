@@ -2,7 +2,8 @@
 //   - one that changes the cart total (src/lib/totals.ts) must select exactly the tests whose
 //     records touched that file, every test tests/expected.json says by hand must touch it, and
 //     the @smoke tests, which always run;
-//   - one that only edits the README must select the @smoke tests and nothing else.
+//   - one that only edits the README must select the @smoke tests and nothing else;
+//   - one that edits an API route must run everything, naming the server-code rule.
 //
 // Run after the suite. The pull requests are made in a throwaway clone of this repo at HEAD, so
 // the working tree here is never touched: the run's map is saved there as HEAD's, the files are
@@ -39,6 +40,8 @@ const byHand = Object.entries(expected)
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-shop-select-'));
 let selection;
 let docsOnly;
+let apiRoute;
+const route = 'src/app/api/products/route.ts';
 try {
   const clone = path.join(tmp, 'repo');
   execFileSync('git', ['clone', '-q', '--shared', '--no-checkout', top, clone]);
@@ -59,13 +62,18 @@ try {
   fs.writeFileSync(file, before);
   fs.appendFileSync(path.join(app, 'README.md'), '\nA line of docs.\n');
   docsOnly = select();
+
+  // The third only touches an API route, which runs on the server.
+  execFileSync('git', ['-C', clone, 'checkout', '-q', '--', '.']);
+  fs.appendFileSync(path.join(app, route), '\n// A server-side change.\n');
+  apiRoute = select();
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
 const selected = selection.tests.map((t) => t.id).sort();
 const problems = [];
-if (selection.runAll.length) problems.push(`it ran everything: ${selection.runAll.join('; ')}`);
+if (selection.runAll.length) problems.push(`it ran everything: ${selection.runAll.map((r) => r.reason).join('; ')}`);
 if (selection.files.length) problems.push(`it ran whole files: ${selection.files.map((f) => f.file).join(', ')}`);
 if (JSON.stringify(selection.changes.map((c) => c.path)) !== JSON.stringify([changed])) problems.push(`it saw these changes: ${selection.changes.map((c) => c.path).join(', ')}`);
 const extra = selected.filter((id) => !fromRecords.includes(id));
@@ -80,9 +88,12 @@ if (smoke.length === 0) problems.push('no record has the @smoke tag');
 
 const docsSelected = docsOnly.tests.map((t) => t.id).sort();
 if (docsOnly.runAll.length || docsOnly.files.length || JSON.stringify(docsSelected) !== JSON.stringify(smoke)) {
-  problems.push(`a README-only change should select just the @smoke tests, but selected ${docsSelected.length} tests${docsOnly.runAll.length ? ` and ran everything: ${docsOnly.runAll.join('; ')}` : ''}`);
+  problems.push(`a README-only change should select just the @smoke tests, but selected ${docsSelected.length} tests${docsOnly.runAll.length ? ` and ran everything: ${docsOnly.runAll.map((r) => r.reason).join('; ')}` : ''}`);
 }
 if (JSON.stringify(docsOnly.ignored) !== JSON.stringify([{ file: 'README.md', reason: 'docs' }])) problems.push(`a README-only change ignored ${JSON.stringify(docsOnly.ignored)}`);
+
+const routeRules = apiRoute.runAll.map((r) => r.rule);
+if (JSON.stringify(routeRules) !== '["server-code"]') problems.push(`an API route change should run everything by the server-code rule, but gave ${JSON.stringify(apiRoute.runAll)}`);
 
 if (problems.length || selected.length === 0) {
   console.error(`niddy select on a change to ${changed} is wrong: ${problems.join('. ') || 'it selected nothing'}.`);
@@ -92,3 +103,4 @@ console.log(
   `Changing the cart total (${changed}) selects ${selected.length} of ${selection.total} tests: exactly the ones the records link to it, including all ${byHand.length} listed by hand, plus ${smoke.length} @smoke test(s).`,
 );
 console.log(`Changing only the README selects the ${smoke.length} @smoke test(s) and nothing else.`);
+console.log(`Changing an API route (${route}) runs everything: ${apiRoute.runAll[0].reason} [server-code].`);

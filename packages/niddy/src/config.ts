@@ -4,6 +4,7 @@
 //   export default defineConfig({
 //     alwaysRunTags: ['@smoke', '@critical'],
 //     docs: [...defaultDocs, 'handbook/**'],
+//     runEverything: ['src/theme/**'],
 //   });
 //
 // Globs match paths from the top of the repository: `*` and `?` within one folder, `**` across
@@ -29,6 +30,8 @@ export type NiddyConfig = {
   alwaysRunTags?: string[];
   /** Globs for files that add no tests when they change. Default: defaultDocs. */
   docs?: string[];
+  /** Globs for files that run the whole suite when they change. Default: none. */
+  runEverything?: string[];
 };
 
 export type ResolvedConfig = Required<{ [K in keyof NiddyConfig]: NonNullable<NiddyConfig[K]> }> & {
@@ -36,7 +39,7 @@ export type ResolvedConfig = Required<{ [K in keyof NiddyConfig]: NonNullable<Ni
   file: string | null;
 };
 
-export const defaults: ResolvedConfig = { alwaysRunTags: ['@smoke'], docs: [...defaultDocs], file: null };
+export const defaults: ResolvedConfig = { alwaysRunTags: ['@smoke'], docs: [...defaultDocs], runEverything: [], file: null };
 
 /** Types a config. Returns it unchanged. */
 export function defineConfig(config: NiddyConfig): NiddyConfig {
@@ -63,10 +66,15 @@ function check(config: unknown, file: string): NiddyConfig {
 /** Loads `file`, or the first niddy.config.* in `cwd`, over the defaults. No file means the defaults. */
 export async function loadConfig(cwd: string, file?: string): Promise<ResolvedConfig> {
   const found = file ? path.resolve(cwd, file) : CONFIG_FILES.map((f) => path.join(cwd, f)).find((f) => fs.existsSync(f));
-  if (!found) return { ...defaults, docs: [...defaults.docs] };
+  if (!found) return { ...defaults, docs: [...defaults.docs], runEverything: [] };
   if (!fs.existsSync(found)) throw new Error(`No config file at ${found}.`);
   const config = check(((await import(pathToFileURL(found).href)) as { default?: unknown }).default, path.relative(cwd, found) || found);
-  return { alwaysRunTags: config.alwaysRunTags ?? defaults.alwaysRunTags, docs: config.docs ?? [...defaults.docs], file: found };
+  return {
+    alwaysRunTags: config.alwaysRunTags ?? defaults.alwaysRunTags,
+    docs: config.docs ?? [...defaults.docs],
+    runEverything: config.runEverything ?? [],
+    file: found,
+  };
 }
 
 /** A glob as a regular expression over a whole path. */

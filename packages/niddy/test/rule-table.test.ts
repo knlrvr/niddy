@@ -1,0 +1,161 @@
+// One test per row of the design doc's selection table, through selectTests. Rows whose own rule
+// comes later (test helpers in 3.6, new files and CSS modules in 3.5) are pinned to what happens
+// until then: the whole suite runs, with the reason.
+//
+//   | Change                                              | What runs                                 |
+//   | --------------------------------------------------- | ----------------------------------------- |
+//   | Source file in the map                              | Every test that touched it                |
+//   | Test file or test helper                            | That test, plus tests that import it      |
+//   | Deleted source file                                 | Every test that touched it on main        |
+//   | New file not in the map                             | Its importers' tests; everything if none  |
+//   | CSS module                                          | Tests that touched the importing component|
+//   | Global CSS, public assets, dependencies, lockfile,  | Everything                                |
+//   | build/env/framework config                          |                                           |
+//   | Server or API code                                  | Everything                                |
+//   | Docs and markdown                                   | Nothing extra                             |
+
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { ChangedFile } from '../src/changed-files.ts';
+import { defaults } from '../src/config.ts';
+import { buildMap, type RunRecord } from '../src/coverage-map.ts';
+import { selectTests, type SelectOptions } from '../src/select.ts';
+
+const rec = (id: string, file: string, touched: string[]): RunRecord => ({
+  schema: 5,
+  test: { id, file, titlePath: [id], project: 'chromium', tags: [] },
+  attempt: { retry: 0, status: 'passed', durationMs: 1 },
+  incomplete: false,
+  touched,
+});
+// A Next.js app: a client component, a server action module the browser loads a stub of, and a
+// client page.
+const map = buildMap(
+  [
+    rec('adds', 'tests/cart.spec.ts', ['src/components/cart.tsx', 'src/lib/money.ts', 'src/app/cart/page.tsx']),
+    rec('pays', 'tests/checkout.spec.ts', ['src/components/checkout.tsx', 'src/lib/money.ts', 'src/app/actions.ts']),
+  ],
+  { commit: 'c', dirty: false, repository: null, run: 'snapshot', collectorVersion: '0', lockfile: null, build: null },
+);
+
+const change = (status: ChangedFile['status'], p: string, repoPath = p): ChangedFile => ({ status, path: p, repoPath });
+const select = (changes: ChangedFile[], options: SelectOptions = {}, config = defaults) => selectTests(map, changes, config, options);
+const rules = (changes: ChangedFile[], options: SelectOptions = {}, config = defaults) => select(changes, options, config).runAll.map((r) => r.rule);
+
+describe("the design doc's selection table", () => {
+  test('a source file in the map runs every test that touched it', () => {
+    const s = select([change('modified', 'src/lib/money.ts')]);
+    assert.deepEqual(s.runAll, []);
+    assert.deepEqual(s.tests.map((t) => t.id), ['adds', 'pays']);
+  });
+
+  test('a test file runs whole; a test helper runs everything until helpers are traced (3.6)', () => {
+    assert.deepEqual(select([change('modified', 'tests/cart.spec.ts')]).files.map((f) => f.file), ['tests/cart.spec.ts']);
+    assert.deepEqual(rules([change('modified', 'tests/helpers.ts')]), ['not-in-map']);
+  });
+
+  test('a deleted source file runs every test that touched it on main', () => {
+    assert.deepEqual(select([change('deleted', 'src/components/checkout.tsx')]).tests.map((t) => t.id), ['pays']);
+  });
+
+  test('a new file not in the map runs everything until the import scan (3.5)', () => {
+    assert.deepEqual(rules([change('added', 'src/lib/coupon.ts')]), ['not-in-map']);
+  });
+
+  test('a CSS module runs everything until it is linked through its importer (3.5), and is not global CSS', () => {
+    assert.deepEqual(rules([change('modified', 'src/components/cart.module.css')]), ['not-in-map']);
+  });
+
+  describe('global CSS, public assets, dependencies, the lockfile, and build, env or framework config run everything', () => {
+    for (const [rule, files] of [
+      ['global-css', ['src/app/globals.css', 'styles/theme.scss', 'src/reset.less']],
+      ['public-assets', ['public/robots.txt', 'public/fonts/inter.woff2', 'static/favicon.png', 'src/assets/logo.svg']],
+      ['dependencies', ['package.json', '../../package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', '../../.nvmrc', '../../pnpm-workspace.yaml']],
+      ['build-config', ['next.config.ts', 'vite.config.mjs', 'tsconfig.json', 'postcss.config.js', 'playwright.config.ts', 'niddy.config.ts']],
+      ['env', ['.env', '.env.production', '.env.local']],
+    ] as const) {
+      test(rule, () => {
+        for (const file of files) {
+          const s = select([change('modified', file)]);
+          assert.deepEqual(s.runAll.map((r) => r.rule), [rule], file);
+          assert.match(s.runAll[0].reason, new RegExp(`^${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(modified\\): `));
+        }
+      });
+    }
+  });
+
+  describe('server or API code runs everything', () => {
+    test('by where it lives', () => {
+      for (const file of [
+        'src/app/api/login/route.ts',
+        'app/products/route.ts',
+        'pages/api/hello.ts',
+        'api/cron.ts',
+        'src/middleware.ts',
+        'instrumentation.ts',
+        'server/db.ts',
+        'src/server/queries.ts',
+        'app/routes/cart.server.ts',
+        'src/routes/cart/+page.server.ts',
+        'src/routes/api/+server.ts',
+      ]) {
+        assert.deepEqual(rules([change('modified', file)]), ['server-code'], file);
+      }
+    });
+
+    test("by what's in it, even when the map knows the file", () => {
+      const text: Record<string, string> = {
+        'src/app/actions.ts': "// Server actions\n'use server';\nexport async function pay() {}\n",
+        'src/lib/session.ts': "import 'server-only';\nexport const secret = 1;\n",
+        'pages/cart.tsx': 'export async function getServerSideProps() { return { props: {} }; }\n',
+        'src/lib/money.ts': "export const note = 'use server';\n",
+      };
+      const read = (p: string) => text[p] ?? null;
+      assert.deepEqual(rules([change('modified', 'src/app/actions.ts')], { read }), ['server-code'], 'in the map, but a server action');
+      assert.deepEqual(rules([change('modified', 'src/lib/session.ts')], { read }), ['server-code']);
+      assert.deepEqual(rules([change('modified', 'pages/cart.tsx')], { read }), ['server-code']);
+      assert.deepEqual(rules([change('modified', 'src/lib/money.ts')], { read }), [], "'use server' in a string isn't the directive");
+    });
+
+    test('a Next.js app router file the map does not know is a server component; one it knows ran in the browser', () => {
+      assert.deepEqual(rules([change('modified', 'src/app/account/page.tsx')]), ['server-code']);
+      assert.deepEqual(rules([change('modified', 'src/app/layout.tsx')]), ['server-code']);
+      assert.deepEqual(select([change('modified', 'src/app/cart/page.tsx')]).tests.map((t) => t.id), ['adds']);
+    });
+
+    test("src/api/ is a browser client, not serverless functions, and another package's app/ isn't this app's", () => {
+      assert.deepEqual(rules([change('modified', 'src/api/client.ts')]), ['not-in-map']);
+      assert.deepEqual(rules([change('modified', '../admin/app/api/route.ts')]), ['not-in-map']);
+    });
+  });
+
+  test('docs and Markdown add nothing', () => {
+    const s = select([change('modified', 'README.md'), change('added', 'docs/guide.md')]);
+    assert.deepEqual(s.runAll, []);
+    assert.deepEqual(s.tests, []);
+    assert.equal(s.ignored.length, 2);
+  });
+});
+
+describe('safety rules beyond the table', () => {
+  test("the config's runEverything globs run everything, matched from the repo root", () => {
+    const config = { ...defaults, runEverything: ['apps/shop/src/theme/**'] };
+    const s = select([change('modified', 'src/theme/colors.ts', 'apps/shop/src/theme/colors.ts')], {}, config);
+    assert.deepEqual(s.runAll, [{ rule: 'config', reason: `src/theme/colors.ts (modified): matches "apps/shop/src/theme/**" in the config's runEverything` }]);
+  });
+
+  test('a rule fires for a file the map knows, and for a deleted or renamed file by either name', () => {
+    assert.deepEqual(rules([change('deleted', 'src/app/globals.css')]), ['global-css']);
+    assert.deepEqual(rules([{ ...change('renamed', 'src/lib/env.ts'), oldPath: '.env.local', oldRepoPath: '.env.local' }]), ['env']);
+    const config = { ...defaults, runEverything: ['src/lib/**'] };
+    assert.deepEqual(rules([change('modified', 'src/lib/money.ts')], {}, config), ['config']);
+  });
+
+  test('every change that forces everything is listed, each with its rule', () => {
+    assert.deepEqual(rules([change('modified', 'package.json'), change('modified', 'src/app/globals.css'), change('added', 'src/lib/new.ts')]), [
+      'dependencies',
+      'global-css',
+      'not-in-map',
+    ]);
+  });
+});

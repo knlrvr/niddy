@@ -227,8 +227,8 @@
         <ul class="status-list">
           <li class="is-done"><p><strong>Per-test coverage recording</strong> across navigations, popups, iframes, web workers and service workers, read with <code>npx niddy map</code> and checked with <code>npx niddy doctor</code>.</p></li>
           <li class="is-done"><p><strong>One map per commit</strong>, saved with <code>npx niddy record</code>: each test with the files it ran, each file with its tests, and the lockfile and build it was made against.</p></li>
-          <li class="is-done"><p><strong>Test lookup</strong>: <code>npx niddy select</code> lists the tests a branch's changes touched, each with its reasons. Tests tagged <code>@smoke</code> always run, docs add nothing, and any other file it can't place runs the whole suite.</p></li>
-          <li class="is-next"><p><strong>Selection engine</strong>: dependency expansion, safety rules, and running the selected tests.</p></li>
+          <li class="is-done"><p><strong>Test lookup</strong>: <code>npx niddy select</code> lists the tests a branch's changes touched, each with its reasons. Tests tagged <code>@smoke</code> always run, docs add nothing, and dependency, config, global CSS, asset and server changes run the whole suite, naming the rule.</p></li>
+          <li class="is-next"><p><strong>Selection engine</strong>: the import scan, dependency expansion, and running the selected tests.</p></li>
           <li class="is-next"><p><strong>Permanent shadow audit</strong> and the pull request report.</p></li>
           <li class="is-later"><p><strong>Flake explanations</strong>, once selection is in real use.</p></li>
         </ul>

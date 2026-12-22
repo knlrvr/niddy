@@ -29,11 +29,11 @@ export type FingerprintOptions = {
   environ?: NodeJS.ProcessEnv;
 };
 
-const LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'];
+export const LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'];
 
 // Build config, looked for in the project directory. Test runner config isn't here: it decides
 // which tests run, not what the build contains.
-const CONFIG_FILE =
+export const CONFIG_FILE =
   /^(?:vite|next|webpack|rspack|rsbuild|rollup|esbuild|postcss|tailwind|babel|svelte|astro|nuxt|remix|parcel)\.config\.[cm]?[jt]sx?$|^(?:tsconfig(?:\..+)?|jsconfig)\.json$|^\.(?:babelrc(?:\.json)?|postcssrc(?:\.json)?|browserslistrc|swcrc|parcelrc)$/;
 
 // Packages whose version decides how source turns into bundles, when the project depends on them.

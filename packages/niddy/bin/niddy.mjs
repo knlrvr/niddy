@@ -24,6 +24,7 @@
 //   npx niddy doctor [--config <file>] [--run <name>]
 //     Checks the project's niddy setup and the last run's records. See src/doctor.ts.
 
+import fs from 'node:fs';
 import path from 'node:path';
 
 const [command, ...rest] = process.argv.slice(2);
@@ -202,11 +203,19 @@ async function select() {
     console.error(`niddy select: ${e.message}`);
     process.exit(1);
   }
+  // The rules that look inside a changed file read it from the working tree.
+  const readChanged = (file) => {
+    try {
+      return fs.readFileSync(path.resolve(file), 'utf8');
+    } catch {
+      return null;
+    }
+  };
   // Files changed between an older map and the merge base count as changed, then the branch's own.
   const changes = [...(found.found ? found.changedSinceMap : []), ...changedFiles(found.mergeBase)];
   const selection = found.found
-    ? selectTests(found.map, changes, config)
-    : { runAll: [`${found.reason} Record one on ${base} with niddy record.`], tests: [], files: [], ignored: [], total: 0 };
+    ? selectTests(found.map, changes, config, { read: readChanged })
+    : { runAll: [{ rule: 'no-map', reason: `${found.reason} Record one on ${base} with niddy record.` }], tests: [], files: [], ignored: [], total: 0 };
   for (const note of found.skipped) console.error(`niddy select: skipped a map it couldn't read: ${note}`);
 
   const where = found.found
