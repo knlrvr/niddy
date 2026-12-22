@@ -132,6 +132,21 @@ describe('findMapForBase', () => {
     }
   });
 
+  test('from a project inside the repo, files changed since the map are relative to the project, as in the map', () => {
+    const project = path.join(repo, 'src');
+    writeMap(
+      path.join(project, '.niddy', 'maps', `${c1}.json.gz`),
+      buildMap([], { commit: c1, dirty: false, repository: null, run: 'snapshot', collectorVersion: '0.0.0', lockfile: null, build: null }),
+    );
+    try {
+      const found = findMapForBase('main', { cwd: project });
+      assert.ok(found.found);
+      assert.deepEqual(found.changedSinceMap, ['added.ts', 'cart.ts', 'gone.ts', 'new-name.ts', 'old-name.ts']);
+    } finally {
+      fs.rmSync(path.join(project, '.niddy'), { recursive: true, force: true });
+    }
+  });
+
   test('an unknown base branch is an error that says to fetch it', () => {
     assert.throws(() => findMapForBase('origin/main', { cwd: repo }), (e) => e instanceof FindMapError && /isn't a branch or commit here/.test(e.message));
   });
