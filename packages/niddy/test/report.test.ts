@@ -201,3 +201,15 @@ describe('knownFlaky', () => {
     assert.equal(knownFlaky(entries, 'faq'), null);
   });
 });
+
+describe('known flaky from flake repro', () => {
+  test('a test repro saw flake is marked with its repro counts and its most likely explanation', () => {
+    const t = selection.tests[0];
+    const flaky = [{ ...t, mainRuns: 0, failingRuns: 0, repro: { passed: 12, failed: 10 }, explanation: 'click button "Pay <now>" before response GET /api/session (strong)' }];
+    const md = pullRequestReport(input({ flaky }));
+    assert.ok(md.includes('failed in 10 of 22 runs of niddy flake repro; most likely explanation: click button'), md);
+    assert.doesNotMatch(md, /didn't pass cleanly in 0/);
+    const page = htmlReport(input({ flaky }));
+    assert.ok(page.includes('&lt;now&gt;') && !page.includes('"Pay <now>"'));
+  });
+});

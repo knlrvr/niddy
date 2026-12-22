@@ -8,12 +8,14 @@
 //
 // 1. It failed (or was flaky) in every one of at least MIN_HISTORY earlier main runs: unclear.
 //    It was already failing on main, so this change didn't break it, but that isn't a flake.
-// 2. It failed, then passed on retry, in this run, and either main has fewer than MIN_HISTORY
+// 2. `niddy flake repro` has seen it both pass and fail (src/flake/history.ts): likely flaky.
+//    Rerunning it under the same code is stronger evidence than main's history.
+// 3. It failed, then passed on retry, in this run, and either main has fewer than MIN_HISTORY
 //    runs of it or it has failed there before: likely flaky.
-// 3. Fewer than MIN_HISTORY earlier main runs: unclear. Too little history to say.
-// 4. It failed in at least two earlier main runs: likely flaky.
-// 5. It passed every earlier main run, and failed on every attempt here: likely regression.
-// 6. Anything else (one earlier failure, or a retry that passed after a clean history): unclear.
+// 4. Fewer than MIN_HISTORY earlier main runs: unclear. Too little history to say.
+// 5. It failed in at least two earlier main runs: likely flaky.
+// 6. It passed every earlier main run, and failed on every attempt here: likely regression.
+// 7. Anything else (one earlier failure, or a retry that passed after a clean history): unclear.
 //
 // A regression in a test that is sometimes flaky looks just like a flake, which is why the raw
 // count is always shown beside these labels.
@@ -31,8 +33,11 @@ export type Classification = {
   label: MissLabel;
   /** Why, in a sentence that follows the label. */
   reason: string;
-  evidence: { mainRuns: number; failingRuns: number; flakyInRun: boolean };
+  evidence: { mainRuns: number; failingRuns: number; flakyInRun: boolean; repro?: { passed: number; failed: number } };
 };
+
+/** A test's runs under `niddy flake repro`, if it has any. */
+export type ReproRuns = { passed: number; failed: number } | null | undefined;
 
 /** One line of classifications.jsonl: a label for one miss in one ledger line. */
 export type ClassificationEntry = Classification & {
@@ -58,22 +63,26 @@ export function mainHistory(entries: LedgerEntry[], id: string): TestOutcome[] {
  * Known flaky on main: it passed on retry in a main run, or it failed in some main runs and passed
  * in others. Gives the main runs it ran in and how many it didn't pass cleanly, or null.
  */
-export function knownFlaky(entries: LedgerEntry[], id: string): { mainRuns: number; failingRuns: number } | null {
+export function knownFlaky(entries: LedgerEntry[], id: string, repro?: ReproRuns): { mainRuns: number; failingRuns: number; repro?: { passed: number; failed: number } } | null {
   const history = mainHistory(entries, id);
   const flaky = history.includes('flaky') || (history.includes('failed') && history.includes('passed'));
-  return flaky ? { mainRuns: history.length, failingRuns: history.filter((o) => o !== 'passed').length } : null;
+  const reproduced = !!repro && repro.passed > 0 && repro.failed > 0;
+  if (!flaky && !reproduced) return null;
+  return { mainRuns: history.length, failingRuns: history.filter((o) => o !== 'passed').length, ...(reproduced ? { repro: { passed: repro.passed, failed: repro.failed } } : {}) };
 }
 
 /** A label for a miss, from the ledger lines before the one it's in. */
-export function classifyMiss(miss: AuditedTest, earlier: LedgerEntry[]): Classification {
+export function classifyMiss(miss: AuditedTest, earlier: LedgerEntry[], repro?: ReproRuns): Classification {
   const history = mainHistory(earlier, miss.id);
   const n = history.length;
   const k = history.filter((o) => o !== 'passed').length;
   const flakyInRun = outcome(miss) === 'flaky';
-  const evidence = { mainRuns: n, failingRuns: k, flakyInRun };
+  const reproduced = !!repro && repro.passed > 0 && repro.failed > 0;
+  const evidence = { mainRuns: n, failingRuns: k, flakyInRun, ...(reproduced ? { repro: { passed: repro.passed, failed: repro.failed } } : {}) };
   const label = (l: MissLabel, reason: string): Classification => ({ label: l, reason, evidence });
 
   if (n >= MIN_HISTORY && k === n) return label('unclear', `it failed in all ${runs(n)}, so it was already failing on main`);
+  if (reproduced) return label('likely flaky', `niddy flake repro saw it fail in ${repro.failed} of ${repro.failed + repro.passed} runs and pass in the rest`);
   if (flakyInRun && (n < MIN_HISTORY || k > 0)) {
     return label('likely flaky', `it failed, then passed on retry in the same run${k ? `, and failed in ${k} of ${runs(n)}` : ''}`);
   }
