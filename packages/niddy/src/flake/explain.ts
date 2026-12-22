@@ -1,0 +1,82 @@
+// `niddy flake explain <test>`: everything Explain does for one test, as a model the CLI and the
+// report render. It reads the test's flake manifest, picks one setting (stress and scope) so
+// passing and failing runs are compared under the same conditions, loads and aligns those runs,
+// and turns them into ranked hypotheses.
+
+import { alignRuns, type Alignment } from './align.ts';
+import { extractFacts, groupHypotheses, type Hypothesis } from './facts.ts';
+import { settingKey, type Execution, type FlakeManifest } from './repro.ts';
+import { loadRuns } from './runs.ts';
+
+export type SettingSummary = { key: string; passed: number; failed: number; executions: number };
+
+export type Explanation = {
+  test: FlakeManifest['test'];
+  /** The setting compared, and every setting the manifest has. */
+  setting: string;
+  settings: SettingSummary[];
+  /** Runs compared, by outcome, and how many executions (batches) they came from. */
+  passed: number;
+  failed: number;
+  executions: number;
+  /** Attempts that couldn't be used, and why. */
+  skipped: string[];
+  /** Redaction policies of the runs: comparing runs recorded under two would mislead. */
+  policies: string[];
+  alignment: Alignment;
+  hypotheses: Hypothesis[];
+};
+
+/** Every setting in a manifest, with its counts. */
+export function settingsOf(executions: Execution[]): SettingSummary[] {
+  const by = new Map<string, SettingSummary>();
+  for (const e of executions) {
+    const key = settingKey(e.stress, e.scope);
+    const s = by.get(key) ?? { key, passed: 0, failed: 0, executions: 0 };
+    s.passed += e.passed;
+    s.failed += e.failed;
+    s.executions++;
+    by.set(key, s);
+  }
+  return [...by.values()];
+}
+
+/** The setting to compare: the one asked for, or the one with the most runs on its smaller side. */
+export function pickSetting(settings: SettingSummary[], asked?: string): string | null {
+  if (asked) return settings.some((s) => s.key === asked) ? asked : null;
+  const best = [...settings].sort((a, b) => Math.min(b.passed, b.failed) - Math.min(a.passed, a.failed) || b.passed + b.failed - (a.passed + a.failed))[0];
+  return best?.key ?? null;
+}
+
+/** Explains one test from its manifest, under `setting` (default: pickSetting's choice). */
+export function explain(outDir: string, manifest: FlakeManifest, setting?: string): Explanation {
+  const settings = settingsOf(manifest.executions);
+  const chosen = pickSetting(settings, setting);
+  if (!chosen) throw new Error(setting ? `No batches under ${setting}. The manifest has: ${settings.map((s) => s.key).join(', ') || 'none'}.` : 'The manifest lists no batches yet. Run niddy flake repro first.');
+  const executions = manifest.executions.filter((e) => settingKey(e.stress, e.scope) === chosen);
+  const loaded = loadRuns(
+    outDir,
+    executions.map((e) => e.run),
+    manifest.test,
+  );
+  // Runs recorded under another redaction policy hold other text: compare only the commonest's.
+  const policyCounts = new Map<string, number>();
+  for (const r of loaded.runs) policyCounts.set(r.policy, (policyCounts.get(r.policy) ?? 0) + 1);
+  const policy = [...policyCounts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const runs = loaded.runs.filter((r) => r.policy === policy);
+  const skipped = [...loaded.skipped, ...loaded.runs.filter((r) => r.policy !== policy).map((r) => `${r.execution}/${r.record}: recorded under redaction policy ${r.policy}, not ${policy}`)];
+  const alignment = alignRuns(runs);
+  const hypotheses = groupHypotheses(alignment, extractFacts(alignment));
+  return {
+    test: manifest.test,
+    setting: chosen,
+    settings,
+    passed: runs.filter((r) => r.outcome === 'passed').length,
+    failed: runs.filter((r) => r.outcome === 'failed').length,
+    executions: new Set(runs.map((r) => r.execution)).size,
+    skipped,
+    policies: [...policyCounts.keys()],
+    alignment,
+    hypotheses,
+  };
+}

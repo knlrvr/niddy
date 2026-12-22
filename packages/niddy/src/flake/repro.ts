@@ -22,6 +22,8 @@ export type Execution = {
   /** The run name: the records are in <outDir>/runs/<run>/. */
   run: string;
   stress: Stress | null;
+  /** 'file' when the batch ran the test's whole file (--whole-file), so the tests before it ran too. */
+  scope?: 'file';
   /** In milliseconds since 1970. */
   startedAt: number;
   passed: number;
@@ -48,10 +50,15 @@ export function findTests(tests: DoctorTest[], query: string, project?: string):
   return candidates.filter((t) => t.title.includes(query));
 }
 
-/** How many runs on each side, and how many attempts in all, so far under one stress setting. */
-export function totals(executions: Execution[], stress: Stress | null): { passed: number; failed: number; attempts: number; executions: number } {
-  const key = stressKey(stress);
-  const same = executions.filter((e) => stressKey(e.stress) === key);
+/** A batch's setting: its stress, and whether it ran the whole file. Only batches of one setting are compared. */
+export function settingKey(stress: Stress | null | undefined, scope?: 'file'): string {
+  return `${stressKey(stress)}${scope === 'file' ? '-whole-file' : ''}`;
+}
+
+/** How many runs on each side, and how many attempts in all, so far under one setting. */
+export function totals(executions: Execution[], stress: Stress | null, scope?: 'file'): { passed: number; failed: number; attempts: number; executions: number } {
+  const key = settingKey(stress, scope);
+  const same = executions.filter((e) => settingKey(e.stress, e.scope) === key);
   const passed = same.reduce((n, e) => n + e.passed, 0);
   const failed = same.reduce((n, e) => n + e.failed, 0);
   return { passed, failed, attempts: passed + failed, executions: same.length };
@@ -90,6 +97,26 @@ export function countOutcomes(records: { test: LogicalTest; attempt: { status: s
 
 export const manifestPath = (outDir: string, testId: string) => path.join(outDir, 'flakes', `${testId}.json`);
 
+/** Every flake manifest in `outDir`. */
+export function readManifests(outDir: string): FlakeManifest[] {
+  const dir = path.join(outDir, 'flakes');
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith('.json'))
+    .sort()
+    .map((f) => readManifest(path.join(dir, f))!);
+}
+
+/** The manifests `query` names: by test ID, by full or own title, else by part of the full title. */
+export function findManifests(manifests: FlakeManifest[], query: string): FlakeManifest[] {
+  const title = (m: FlakeManifest) => m.test.titlePath.join(' › ');
+  const byId = manifests.filter((m) => m.test.id === query);
+  if (byId.length) return byId;
+  const exact = manifests.filter((m) => title(m) === query || m.test.titlePath.at(-1) === query);
+  return exact.length ? exact : manifests.filter((m) => title(m).includes(query));
+}
+
 export function readManifest(file: string): FlakeManifest | null {
   if (!fs.existsSync(file)) return null;
   const manifest = JSON.parse(fs.readFileSync(file, 'utf8')) as FlakeManifest;
@@ -103,6 +130,6 @@ export function writeManifest(file: string, manifest: FlakeManifest): void {
 }
 
 /** A run name for one batch: the test, the stress and a time, so batches never share a folder. */
-export function batchRunName(testId: string, stress: Stress | null, now = Date.now()): string {
-  return `flake-${testId.slice(0, 12)}-${stressKey(stress)}-${now.toString(36)}`;
+export function batchRunName(testId: string, stress: Stress | null, now = Date.now(), scope?: 'file'): string {
+  return `flake-${testId.slice(0, 12)}-${settingKey(stress, scope)}-${now.toString(36)}`;
 }

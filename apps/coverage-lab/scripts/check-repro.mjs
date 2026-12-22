@@ -5,7 +5,8 @@
 //   - every record says the stress, and has an event recording, though the config leaves events off;
 //   - the latency took effect: the page's own request took at least the added 80 ms;
 //   - run again under the same stress, it adds no batch, as it already has enough;
-//   - run under other stress, it starts counting from zero.
+//   - run under other stress, it starts counting from zero;
+//   - `niddy flake explain` compares exactly the runs repro collected under the setting it picks.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -55,6 +56,11 @@ const again = repro({ cpu: 2, latency: 80 });
 check(again.executions === first.executions, `run again under the same stress, it added ${again.executions - first.executions} batches`);
 const other = repro({ min: 1, max: 6 });
 check(other.executions === 1 && other.attempts === 6, `under no stress it should start from zero and run one batch of 6, not ${JSON.stringify(other)}`);
+
+const explained = JSON.parse(execFileSync(process.execPath, [niddy, 'flake', 'explain', 'a coin flip', '--setting', 'cpu2-latency80', '--json'], { cwd: root, encoding: 'utf8' }));
+check(explained.passed === first.passed && explained.failed === first.failed, `explain compared ${explained.passed} passing and ${explained.failed} failing runs, repro collected ${first.passed} and ${first.failed}`);
+check(explained.executions === first.executions && explained.skipped.length === 0, `explain used ${explained.executions} batches and left out ${explained.skipped.length} attempts`);
+check(explained.reference.length >= 1 && explained.reference[0].label === 'w0 start', `explain's reference windows: ${JSON.stringify(explained.reference)}`);
 
 if (problems.length) {
   console.error(`Repro check failed:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
