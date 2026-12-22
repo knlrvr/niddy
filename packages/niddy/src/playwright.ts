@@ -23,6 +23,11 @@
 // Output: one JSON file per test attempt in <niddyOutDir>/runs/<run>/, read by `npx niddy map`,
 // and gathered into one map per commit by `npx niddy record`.
 // Retries, repeats and other projects each get their own file; see attempt.ts.
+//
+// With the niddyEvents option on, each attempt also gets an event recording in
+// <niddyOutDir>/runs/<run>/events/, redacted before it's written; see events.ts.
+
+
 
 import { test as base, expect, type Browser, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
 import fs from 'node:fs';
@@ -30,6 +35,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RECORD_SCHEMA, describeAttempt, describeTest, recordFileName } from './attempt.ts';
 import { runNameFromEnv } from './global-setup.ts';
+import { EventRecorder, resolveEventOptions, type NiddyEventOptions } from './events.ts';
 import { CoverageMapper, type ScriptCoverage } from './map-coverage.ts';
 import { refuseSourcesContent, withoutUrlSecrets } from './privacy.ts';
 import { ServiceWorkerRecorder } from './service-workers.ts';
@@ -450,6 +456,12 @@ export type NiddyOptions = {
   niddyOutDir: string;
   /** Only source files under this repo-relative prefix are recorded. */
   niddySourcePrefix: string;
+  /**
+   * Event and state recording, for Explain: false (the default) records none. true, or an object
+   * of settings, records actions, navigations, request and response metadata, console messages,
+   * page errors, and cookie and storage key names, all redacted before they're written.
+   */
+  niddyEvents: boolean | NiddyEventOptions;
 };
 
 type NiddyWorkerFixtures = {
@@ -466,6 +478,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
   niddyPublicPath: ['/', { option: true }],
   niddyOutDir: ['.niddy', { option: true }],
   niddySourcePrefix: ['src/', { option: true }],
+  niddyEvents: [false, { option: true }],
   // A worker fixture lives as long as its worker process, so the list starts empty in every new
   // worker, including the one Playwright starts after a failure.
   niddyTestsInWorker: [
@@ -497,13 +510,16 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
     { scope: 'worker' },
   ],
   niddyCoverage: [
-    async ({ context, page, niddyDistDir, niddyPublicPath, niddyOutDir, niddySourcePrefix, niddyTestsInWorker, niddyMappers, niddyWorkerContexts }, use, testInfo) => {
+    async ({ context, page, niddyDistDir, niddyPublicPath, niddyOutDir, niddySourcePrefix, niddyEvents, niddyTestsInWorker, niddyMappers, niddyWorkerContexts }, use, testInfo) => {
       const startedAt = Date.now();
       const earlierTestsInWorker = [...niddyTestsInWorker];
       niddyTestsInWorker.push(testInfo.testId);
       if (mode === 'off') return use();
       const root = process.cwd();
-      const { recorders, contextRecorders } = await installRecording(context, page);
+      // Checked before the test runs, so a mistake in the settings fails it rather than recording.
+      const eventOptions = resolveEventOptions(niddyEvents);
+      const events = eventOptions ? new EventRecorder(eventOptions, startedAt) : null;
+      const [{ recorders, contextRecorders }] = await Promise.all([installRecording(context, page), events?.install(context, page)]);
       await use();
 
       // Tests in one worker can set different options, so there's a mapper for each set of them.
@@ -537,6 +553,17 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
       const sorted = (s: Set<string>) => [...s].sort();
       const testIdentity = describeTest(testInfo, root);
       const attempt = describeAttempt(testInfo, earlierTestsInWorker, startedAt);
+      const outDir = path.resolve(root, niddyOutDir, 'runs', runName);
+      const recordName = recordFileName(testIdentity, attempt);
+      // Read after coverage, so reading the end state never counts as the app's code running.
+      const eventsFile = events ? `events/${recordName}` : null;
+      if (events) {
+        const recording = await events.finish(context, recordName, testIdentity.id);
+        const json = JSON.stringify(recording);
+        refuseSourcesContent(json, eventsFile!);
+        fs.mkdirSync(path.join(outDir, 'events'), { recursive: true });
+        fs.writeFileSync(path.join(outDir, eventsFile!), json);
+      }
       const result = {
         schema: RECORD_SCHEMA,
         run: runName,
@@ -554,11 +581,11 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
         sourceMaps: sorted(sets.sourceMaps),
         errors: errors.map(withoutUrlSecrets),
         env: { playwright: testInfo.config.version, browser: context.browser()?.version() ?? null },
+        events: events && eventsFile ? { file: eventsFile, policy: events.policy.id } : null,
       };
 
-      const outDir = path.resolve(root, niddyOutDir, 'runs', runName);
       fs.mkdirSync(outDir, { recursive: true });
-      const recordFile = path.join(outDir, recordFileName(testIdentity, attempt));
+      const recordFile = path.join(outDir, recordName);
       const json = JSON.stringify(result, null, 2);
       refuseSourcesContent(json, recordFile);
       fs.writeFileSync(recordFile, json);
@@ -568,3 +595,4 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
 });
 
 export { expect };
+export type { NiddyEventOptions, TextSource } from './events.ts';

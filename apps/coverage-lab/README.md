@@ -6,6 +6,8 @@ A second preview server on port 4175 serves the cross-origin frames: as `localho
 
 `tests/expected.json` lists, by hand, the source files each test must run and must not run, and the status of each attempt. Each test waits for whatever its must-run files put on the page: otherwise, on a slow machine, the test can end before that code runs, and a recording without it is right. `scripts/check.mjs` compares niddy's recordings against that list, and compares each attempt's status, worker and earlier tests in the worker against Playwright's own JSON report. It also scans every record for source code, which niddy must never store, and fails if it finds a line of any recorded file. The home page also loads `public/beacon.js`, a script with no source map, from a URL with a key in its query string, as a third-party script might: the check fails unless records list it as unmapped and none holds the key.
 
+A separate suite, `tests/events` (run by `playwright.events.config.ts` after the scenarios), checks event recording. Its account page (`events.html`) plants a fake secret everywhere a recording could pick one up: a cookie and storage it sets itself, a cookie and storage value the test starts with, a query string, an `Authorization` header, the console, a page error and a typed password. `scripts/check-events.mjs` fails unless the recording holds the expected actions, requests, responses, console message, page error and cookie and storage flags, keeps only the allowlisted headers and the one named body, and holds none of the secrets. A second test with recording off must leave no events file.
+
 The lab exists so every change to the recorder can be checked against ground truth, not against itself. Its worst cases make it slow to record on purpose: `npm run budget` shows recording more than doubling its suite time, almost all of it one test waiting out the 5 s timeout for a stopped service worker.
 
 ## Run it
@@ -13,7 +15,8 @@ The lab exists so every change to the recorder can be checked against ground tru
 ```sh
 npm install                       # from the repo root (also builds niddy)
 npx playwright install chromium   # or set CHROME_PATH to an installed Chrome
-npm test -w apps/coverage-lab     # one run with niddy's defaults; fails unless 24 of 24 match
+npm test -w apps/coverage-lab     # one run with niddy's defaults; fails unless 24 of 24 match, then the events suite
+npm run events:check -w apps/coverage-lab  # the event recording suite on its own
 npm run prove -w apps/coverage-lab  # three configurations side by side
 npm run prove:parallel -w apps/coverage-lab  # three runs with fullyParallel and two workers
 npm run compare:render-document -w apps/coverage-lab  # site and lab suites, RenderDocument off and on

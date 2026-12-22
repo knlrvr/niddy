@@ -17,6 +17,7 @@ export default defineConfig({
         stock: page('stock'),
         partners: page('partners'),
         partner: page('partner'),
+        events: page('events'),
         // The service worker must be served from the site root to control every page, so it
         // keeps a fixed name: /sw.js.
         sw: fileURLToPath(new URL('./src/sw.ts', import.meta.url)),
