@@ -1,0 +1,14 @@
+Free shipping starts at $150 instead of $100. The only free-shipping test uses a $189 cart, so no test can catch it.
+Area: a shared utility (src/lib/totals.ts)
+
+diff --git a/apps/shop/src/lib/totals.ts b/apps/shop/src/lib/totals.ts
+--- a/apps/shop/src/lib/totals.ts
++++ b/apps/shop/src/lib/totals.ts
+@@ -3,6 +3,6 @@
+ /** Orders of $100 or more ship free; others pay a flat $8.50. */
+ export function cartTotals(lines: CartLine[]) {
+   const subtotal = lines.reduce((sum, l) => sum + l.price * l.qty, 0);
+-  const shipping = subtotal === 0 || subtotal >= 100 ? 0 : 8.5;
++  const shipping = subtotal === 0 || subtotal >= 150 ? 0 : 8.5;
+   return { subtotal, shipping, total: subtotal + shipping };
+ }
