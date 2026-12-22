@@ -18,7 +18,7 @@
 // A regression in a test that is sometimes flaky looks just like a flake, which is why the raw
 // count is always shown beside these labels.
 
-import { outcome, type AuditedTest, type LedgerEntry } from './audit.ts';
+import { outcome, type AuditedTest, type LedgerEntry, type TestOutcome } from './audit.ts';
 
 /** The earlier main runs of a test needed before its history can say anything. */
 export const MIN_HISTORY = 5;
@@ -46,12 +46,27 @@ export type ClassificationEntry = Classification & {
 
 const runs = (n: number) => `${n} earlier main run${n === 1 ? '' : 's'}`;
 
+/** A test's outcomes in the ledger's main runs (no pull request number) where it ran and wasn't skipped. */
+export function mainHistory(entries: LedgerEntry[], id: string): TestOutcome[] {
+  return entries
+    .filter((e) => e.pullRequest === null && e.results && id in e.results)
+    .map((e) => e.results![id])
+    .filter((o) => o !== 'skipped');
+}
+
+/**
+ * Known flaky on main: it passed on retry in a main run, or it failed in some main runs and passed
+ * in others. Gives the main runs it ran in and how many it didn't pass cleanly, or null.
+ */
+export function knownFlaky(entries: LedgerEntry[], id: string): { mainRuns: number; failingRuns: number } | null {
+  const history = mainHistory(entries, id);
+  const flaky = history.includes('flaky') || (history.includes('failed') && history.includes('passed'));
+  return flaky ? { mainRuns: history.length, failingRuns: history.filter((o) => o !== 'passed').length } : null;
+}
+
 /** A label for a miss, from the ledger lines before the one it's in. */
 export function classifyMiss(miss: AuditedTest, earlier: LedgerEntry[]): Classification {
-  const history = earlier
-    .filter((e) => e.pullRequest === null && e.results && miss.id in e.results)
-    .map((e) => e.results![miss.id])
-    .filter((o) => o !== 'skipped');
+  const history = mainHistory(earlier, miss.id);
   const n = history.length;
   const k = history.filter((o) => o !== 'passed').length;
   const flakyInRun = outcome(miss) === 'flaky';

@@ -27,6 +27,10 @@
 //     mode) the whole suite runs instead; in selective mode the selection runs, except on a pull
 //     request (--pr, NIDDY_PR_NUMBER or GitHub's event) sampled for audit. See src/sampling.ts.
 //
+//     With --report <file>, also writes the pull request report in Markdown: the selected tests and
+//     why, the skipped ones, time saved, the audit's result from the ledger, and known-flaky tests
+//     in the selection. See src/report.ts.
+//
 //   npx niddy audit --base <branch> [--run <name>] [--dir <path>] [--ledger <file>] [--classifications <file>]
 //                   [--pr <number>] [--mode shadow|selective] [--json]
 //     After a full-suite run: picks the selection niddy would have made against <branch>, as select
@@ -73,6 +77,7 @@ Usage:
          [--run [-- <playwright args>]]                  and run them with Playwright, exiting with its code
          [--mode shadow|selective] [--pr <number>]       shadow (the default) runs everything; selective runs
                                                          the selection, or everything on a sampled pull request
+         [--report <file>]                               write the pull request report, in Markdown
          [--config <file>]                               settings (default: niddy.config.ts here)
          [--playwright-config <file>]                    the Playwright config to list and run the suite with
   npx niddy audit --base <branch> [--run <name>]         after a full run: log what selection would have
@@ -319,6 +324,8 @@ async function runSelection(selection, found, plan) {
 
 /** The audit ledger: --ledger, or <dir>/audit/ledger.jsonl. */
 const ledgerPath = () => path.resolve(flag('ledger', path.join(flag('dir', '.niddy'), 'audit', 'ledger.jsonl')));
+/** The labels of its misses: --classifications, or classifications.jsonl beside the ledger. */
+const classificationsPath = () => path.resolve(flag('classifications', path.join(path.dirname(ledgerPath()), 'classifications.jsonl')));
 
 /**
  * The run plan (src/sampling.ts): the mode from --mode or the config, and the pull request from
@@ -450,8 +457,12 @@ async function select() {
   // Test time from the map's durations; wall-clock from the ledger's timed full runs, if it's sound.
   let wall = { runs: 0, ratio: null };
   let ledgerNote = null;
+  let audited = { lines: [], entries: [] };
+  let labels = [];
   try {
-    wall = wallClockRatio(readLedger(ledgerPath()).entries);
+    audited = readLedger(ledgerPath());
+    wall = wallClockRatio(audited.entries);
+    if (flag('report')) labels = readLedger(classificationsPath()).entries;
   } catch (e) {
     if (!(e instanceof LedgerError)) throw e;
     ledgerNote = `niddy select: can't use the audit ledger for a wall-clock estimate: ${e.message}`;
@@ -473,6 +484,32 @@ async function select() {
     if (time) for (const line of timeSavedLines(shadow ? 'Selective mode would avoid' : 'Test time avoided:', time.avoidedMs, time.totalMs, wall)) console.log(line);
   }
   if (ledgerNote) console.error(ledgerNote);
+  if (flag('report')) {
+    const { pullRequestReport } = await import('../src/report.ts');
+    const { knownFlaky, missCounts } = await import('../src/classify.ts');
+    const { auditStats } = await import('../src/confidence.ts');
+    const { lineHash } = await import('../src/audit.ts');
+    const flaky = selection.runAll.length
+      ? []
+      : selection.tests.flatMap((t) => {
+          const f = knownFlaky(audited.entries, t.id);
+          return f ? [{ ...t, ...f }] : [];
+        });
+    const markdown = pullRequestReport({
+      selection,
+      map: found.found ? found.map : null,
+      plan,
+      time,
+      wall,
+      counts: missCounts(audited.lines, audited.entries, labels, lineHash),
+      stats: auditStats(audited.entries),
+      flaky,
+    });
+    const out = path.resolve(flag('report'));
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, markdown);
+    if (!rest.includes('--json')) console.log(`Wrote the pull request report to ${shown(out)}.`);
+  }
   if (rest.includes('--run')) process.exitCode = await runSelection(selection, found, plan);
 }
 
@@ -521,7 +558,7 @@ async function audit() {
     misses,
   };
   const ledger = ledgerPath();
-  const classificationsFile = path.resolve(flag('classifications', path.join(path.dirname(ledger), 'classifications.jsonl')));
+  const classificationsFile = classificationsPath();
   // Both files are checked before either is written, so a refusal writes nothing.
   let before;
   let classified;
