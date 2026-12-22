@@ -31,7 +31,7 @@
         </nav>
         <a class="button button-outline header-cta" href="/docs.html">Quickstart</a>
       </div>
-      <p class="ticker"><span class="dot" aria-hidden="true"></span><span>Prototype · Recording, selection and the audit work today</span><span class="ticker-more">· Checked against 44 injected bugs; running on its own pull requests is next</span></p>
+      <p class="ticker"><span class="dot" aria-hidden="true"></span><span>Prototype · Recording, selection and the audit work today</span><span class="ticker-more">· Checked against 44 injected bugs, and run on its own pull requests in shadow mode</span></p>
     </header>
 
     <main id="main" class="frame">
@@ -238,7 +238,8 @@
           <li class="is-done"><p><strong>The pull request report</strong>: <code>npx niddy select --report report.md</code> writes Markdown for a pull request comment: the selected tests and why, the skipped ones, time saved, the audit's raw misses with their upper bound, the fallback rate, and any known-flaky test in the selection.</p></li>
           <li class="is-done"><p><strong>An HTML report</strong>: name the report <code>.html</code> for the same content as one self-contained page, with no scripts or links out, so it opens offline.</p></li>
           <li class="is-done"><p><strong>A GitHub Action</strong>: one step with a <code>command</code> of <code>record</code>, <code>select</code> or <code>audit</code>. It saves main's maps and the audit ledger on a <code>niddy-data</code> branch, only ever adding commits, and puts the report in the job summary and, if you like, a pull request comment. Tested against a local git remote so far.</p></li>
-          <li class="is-next"><p><strong>niddy on its own pull requests</strong>: the site's suite run through the action, starting in shadow mode.</p></li>
+          <li class="is-done"><p><strong>niddy on its own pull requests</strong>: niddy's repository runs this site's suite through the action, in shadow mode: main records the map, and each pull request gets the selection and its audit in the job summary.</p></li>
+          <li class="is-next"><p><strong>Privacy documentation</strong>: exactly what every file niddy writes contains, who can read it in CI, and how long it's kept.</p></li>
           <li class="is-later"><p><strong>Flake explanations</strong>, once selection is in real use.</p></li>
         </ul>
       </section>
