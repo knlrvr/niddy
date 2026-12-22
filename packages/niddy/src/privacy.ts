@@ -59,6 +59,15 @@ export function findSourceLeaks(value: unknown, lines: Map<string, string>): str
   return leaks;
 }
 
+// A URL's query and fragment can hold a token, a signed URL's signature or an API key, and the
+// part before the host can hold a user name and password. niddy keeps neither.
+const URL_PARTS = /\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s/?#@"'<>]*@)?([^\s?#"'<>]*)(?:[?#][^\s"'<>]*)?/gi;
+
+/** `s` with every URL in it cut to its scheme, host and path. */
+export function withoutUrlSecrets(s: string): string {
+  return s.replace(URL_PARTS, '$1$2');
+}
+
 export type PrivacyScan = { records: number; maps: number; leaks: string[] };
 
 /**

@@ -123,6 +123,30 @@ describe('pullRequestReport', () => {
     const noMap: Selection = { runAll: [{ rule: 'no-map', reason: 'No readable map in .niddy/maps.' }], tests: [], files: [], ignored: [], total: 0 };
     matchesSnapshot('report-no-map', pullRequestReport(input({ selection: noMap, map: null, time: null })));
   });
+
+  test('a title mentions no one, references no issue, and links, embeds or marks up nothing', () => {
+    const hostile: Selection = {
+      ...selection,
+      files: [],
+      tests: [
+        {
+          id: 'x',
+          file: 'tests/x.spec.ts',
+          titlePath: ["shows @admin's badge, fixes #12", '![pixel](https://example.com/p.png) [docs](https://example.com) <img src=x> *bold* _it_ ~gone~'],
+          project: '@team',
+          reasons: ['tagged @smoke, which always runs'],
+        },
+      ],
+    };
+    const report = pullRequestReport(input({ selection: hostile, map: null }));
+    const row = report.split('\n').find((l) => l.includes('tests/x.spec.ts'))!;
+    assert.equal(
+      row,
+      "| `tests/x.spec.ts` › shows @&#8203;admin's badge, fixes #&#8203;12 › !\\[pixel\\](https://example.com/p.png) \\[docs\\](https://example.com) \\<img src=x\\> \\*bold\\* \\_it\\_ \\~gone\\~ [@&#8203;team] | tagged @&#8203;smoke, which always runs |",
+    );
+    // Outside a code span, no @name or #number is left for GitHub to link.
+    assert.doesNotMatch(report.replace(/`[^`]*`/g, ''), /(?<!&)[@#][\w-]/);
+  });
 });
 
 /** Each opened element is closed, in order: void elements aside. */

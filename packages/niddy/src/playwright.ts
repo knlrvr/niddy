@@ -31,7 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { RECORD_SCHEMA, describeAttempt, describeTest, recordFileName } from './attempt.ts';
 import { runNameFromEnv } from './global-setup.ts';
 import { CoverageMapper, type ScriptCoverage } from './map-coverage.ts';
-import { refuseSourcesContent } from './privacy.ts';
+import { refuseSourcesContent, withoutUrlSecrets } from './privacy.ts';
 import { ServiceWorkerRecorder } from './service-workers.ts';
 
 /** Launch arguments niddy needs. Chrome's RenderDocument discards a page's coverage on navigation. */
@@ -549,9 +549,10 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
         executed: sorted(sets.executed),
         evaluated: sorted(new Set([...sets.evaluated].filter((f) => !sets.executed.has(f)))),
         touched: sorted(new Set([...sets.executed, ...sets.evaluated])),
-        unmappedScripts: sorted(sets.unmappedScripts),
+        // Script URLs and error messages are kept without query strings or credentials.
+        unmappedScripts: sorted(new Set([...sets.unmappedScripts].map(withoutUrlSecrets))),
         sourceMaps: sorted(sets.sourceMaps),
-        errors,
+        errors: errors.map(withoutUrlSecrets),
         env: { playwright: testInfo.config.version, browser: context.browser()?.version() ?? null },
       };
 

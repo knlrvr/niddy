@@ -1115,6 +1115,18 @@ h1 .quiet {
   gap: 24px;
 }
 
+.records-more {
+  max-width: 64ch;
+  margin-top: 24px;
+  color: var(--graphite);
+}
+
+.records-more a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .record-card {
   padding: 28px;
   border: 1px solid var(--rule);
