@@ -1,7 +1,7 @@
 import { test, expect } from 'niddy/playwright';
 
 test.describe('landing page', () => {
-  test('shows the headline and a 96-stitch swatch', async ({ page }) => {
+  test('shows the headline and a 96-stitch swatch', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Run the tests your change touched.');
     await expect(page.locator('.swatch .stitch')).toHaveCount(96);

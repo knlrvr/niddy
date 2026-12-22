@@ -26,11 +26,15 @@
 //   npx niddy doctor [--config <file>] [--run <name>]
 //     Checks the project's niddy setup and the last run's records. See src/doctor.ts.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 
-const [command, ...rest] = process.argv.slice(2);
+const [command, ...args] = process.argv.slice(2);
+// Everything after a bare -- goes to Playwright (select --run).
+const passThrough = args.includes('--') ? args.slice(args.indexOf('--') + 1) : [];
+const rest = args.includes('--') ? args.slice(0, args.indexOf('--')) : args;
 
 function flag(name, fallback) {
   const i = rest.indexOf(`--${name}`);
@@ -51,8 +55,9 @@ Usage:
   npx niddy record [--run <name>] [--commit <sha>]       save the run as a map for this commit
          [--build-input <file>] [--build-env <name>]     more files and env vars the build reads
   npx niddy select --base <branch> [--json]              list the tests this branch's changes can affect
+         [--run [-- <playwright args>]]                  and run them with Playwright, exiting with its code
          [--config <file>]                               settings (default: niddy.config.ts here)
-         [--playwright-config <file>]                    the Playwright config to list the suite with
+         [--playwright-config <file>]                    the Playwright config to list and run the suite with
   npx niddy doctor [--config <file>] [--run <name>]      check the setup and the last run's records
   npx niddy help                                         show this message
 
@@ -192,6 +197,7 @@ function expand(selection, imports, browserBranches) {
   let listing;
   try {
     listing = listProject(process.cwd(), flag('playwright-config'));
+    lastListing = listing;
   } catch (e) {
     // The first line that names the error, after the doctor's own header line.
     const lines = e.message.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -229,11 +235,72 @@ function expand(selection, imports, browserBranches) {
 
 let doctorModule;
 let expandModule;
+/** The suite as Playwright listed it for expansion, for its rootDir when running. */
+let lastListing;
+
+/** Runs `playwright test` in this directory with the given arguments, showing its output, and gives its exit code. */
+function playwright(extra) {
+  let cli;
+  try {
+    cli = createRequire(path.join(process.cwd(), 'noop.js')).resolve('@playwright/test/cli');
+  } catch {
+    console.error(`niddy select: @playwright/test isn't installed in ${process.cwd()}.`);
+    return 1;
+  }
+  const config = flag('playwright-config');
+  const result = spawnSync(process.execPath, [cli, 'test', ...(config ? ['--config', config] : []), ...extra, ...passThrough], { stdio: 'inherit' });
+  return result.status ?? 1;
+}
+
+/**
+ * Runs a selection, or the whole suite when it says to. After a selective run, the run's records
+ * are compared with the map: if they ran on another browser or the build wrote its source maps
+ * another way, the map didn't fit, and the whole suite runs after all.
+ */
+async function runSelection(selection, found) {
+  if (selection.runAll.length) {
+    console.log('niddy select: running the whole suite.\n');
+    return playwright([]);
+  }
+  if (!selection.tests.length && !selection.files.length) {
+    console.log('niddy select: nothing to run.');
+    return 0;
+  }
+  const { testList, afterRunMismatches } = await import('../src/run.ts');
+  const { runNameFromEnv } = await import('../src/global-setup.ts');
+  const dir = path.resolve(flag('dir', '.niddy'));
+  const listFile = path.join(dir, 'test-list.txt');
+  fs.mkdirSync(dir, { recursive: true });
+  const lines = testList(selection, lastListing.rootDir, process.cwd());
+  fs.writeFileSync(listFile, `# Written by niddy select --run.\n${lines.join('\n')}\n`);
+  console.log(`niddy select: running ${selection.tests.length} test(s) and ${selection.files.length} whole file(s), listed in ${shown(listFile)}.\n`);
+  const started = Date.now();
+  const code = playwright(['--test-list', listFile]);
+
+  // This run's records only: a config without niddyGlobalSetup leaves older ones behind.
+  const runDir = path.join(dir, 'runs', runNameFromEnv());
+  const records = fs.existsSync(runDir)
+    ? fs
+        .readdirSync(runDir)
+        .filter((f) => f.endsWith('.json') && fs.statSync(path.join(runDir, f)).mtimeMs >= started)
+        .map((f) => JSON.parse(fs.readFileSync(path.join(runDir, f), 'utf8')))
+    : [];
+  const mismatches = afterRunMismatches(found.map.meta, records);
+  if (!mismatches.length) return code;
+  console.log(`\nniddy select: the map doesn't fit this pull request, so the selection can't be trusted. Running the whole suite:`);
+  for (const m of mismatches) console.log(`  - ${m.reason} [${m.rule}]`);
+  console.log('');
+  return playwright([]);
+}
 
 async function select() {
   doctorModule = await import('../src/doctor.ts');
   expandModule = await import('../src/expand.ts');
   const base = flag('base');
+  if (rest.includes('--run') && rest.includes('--json')) {
+    console.error('niddy select: --run prints Playwright\'s output, so it can\'t be combined with --json.');
+    process.exit(1);
+  }
   if (!base) {
     console.error('Pass --base <branch>: the branch the pull request merges into, such as main or origin/main.');
     process.exit(1);
@@ -328,6 +395,7 @@ async function select() {
   } else {
     console.log(formatSelection(selection, changes, `against ${base}, ${where}`));
   }
+  if (rest.includes('--run')) process.exitCode = await runSelection(selection, found);
 }
 
 switch (command) {

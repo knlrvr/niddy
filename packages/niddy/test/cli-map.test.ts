@@ -116,11 +116,15 @@ const quietEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => 
  * records touch) and one test, committed. The repo's node_modules resolve Playwright, so select
  * can list the suite.
  */
-function selectRepo(playwrightConfig = "export default { testDir: 'tests' };\n", price = 'price') {
+function selectRepo(
+  playwrightConfig = "export default { testDir: 'tests' };\n",
+  price = 'price',
+  spec = "import { test } from '@playwright/test';\ntest('adds a reel', () => {});\n",
+) {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-select-'));
   const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo, encoding: 'utf8' });
   git('init', '-q');
-  fs.writeFileSync(path.join(repo, '.gitignore'), '.niddy/\nnode_modules\n');
+  fs.writeFileSync(path.join(repo, '.gitignore'), '.niddy/\nnode_modules\ntest-results/\n');
   fs.mkdirSync(path.join(repo, 'src'));
   fs.writeFileSync(path.join(repo, 'src', 'cart.ts'), 'cart');
   fs.writeFileSync(path.join(repo, 'src', 'price.ts'), price);
@@ -128,7 +132,7 @@ function selectRepo(playwrightConfig = "export default { testDir: 'tests' };\n",
   fs.writeFileSync(path.join(repo, 'package.json'), '{ "type": "module" }');
   fs.writeFileSync(path.join(repo, 'playwright.config.ts'), playwrightConfig);
   fs.mkdirSync(path.join(repo, 'tests'));
-  fs.writeFileSync(path.join(repo, 'tests', 'cart.spec.ts'), "import { test } from '@playwright/test';\ntest('adds a reel', () => {});\n");
+  fs.writeFileSync(path.join(repo, 'tests', 'cart.spec.ts'), spec);
   git('add', '.');
   git('commit', '-qm', 'first');
   const head = git('rev-parse', 'HEAD').stdout.trim();
@@ -245,6 +249,47 @@ test('niddy select runs everything when a commit on the branch or the pull reque
     });
     assert.equal(byLabel.status, 0, byLabel.stderr);
     assert.match(byLabel.stdout, /Run all 2 tests:\n {2}- Commit \w{12} has \[run-all\] in its message \[override\]\n {2}- The pull request has the "niddy: run-all" label \[override\]/);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('niddy select --run runs the selection with Playwright and exits with its code', () => {
+  // The records' two tests: adds a reel touched cart.ts and price.ts, shows the total only cart.ts.
+  const spec = `import { test } from '@playwright/test';
+test('adds a reel', () => {});
+test('shows the total', () => { throw new Error('the total is wrong'); });
+`;
+  const { repo, select, recordRun } = selectRepo(undefined, undefined, spec);
+  try {
+    recordRun();
+    assert.match(select('--base', 'HEAD', '--run', '--json').stderr, /can't be combined with --json/);
+
+    const unchanged = select('--base', 'HEAD', '--run');
+    assert.equal(unchanged.status, 0, unchanged.stderr);
+    assert.match(unchanged.stdout, /nothing to run/);
+
+    fs.writeFileSync(path.join(repo, 'src', 'price.ts'), 'price 2');
+    const passing = select('--base', 'HEAD', '--run');
+    assert.equal(passing.status, 0, passing.stdout + passing.stderr);
+    assert.match(passing.stdout, /running 1 test\(s\) and 0 whole file\(s\), listed in \.niddy\/test-list\.txt/);
+    assert.match(passing.stdout, /1 passed/);
+    assert.match(fs.readFileSync(path.join(repo, '.niddy', 'test-list.txt'), 'utf8'), /^cart\.spec\.ts › adds a reel$/m);
+
+    // Arguments after -- go to Playwright: here, list the tests instead of running them.
+    const listed = select('--base', 'HEAD', '--run', '--', '--list');
+    assert.equal(listed.status, 0, listed.stderr);
+    assert.match(listed.stdout, /Total: 1 test in 1 file/);
+
+    fs.writeFileSync(path.join(repo, 'src', 'cart.ts'), 'cart 2');
+    const failing = select('--base', 'HEAD', '--run');
+    assert.equal(failing.status, 1);
+    assert.match(failing.stdout, /1 failed[\s\S]*1 passed/);
+
+    fs.writeFileSync(path.join(repo, 'package.json'), '{ "type": "module", "description": "a dependency change" }');
+    const everything = select('--base', 'HEAD', '--run');
+    assert.match(everything.stdout, /running the whole suite/);
+    assert.match(everything.stdout, /1 failed[\s\S]*1 passed/);
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
   }

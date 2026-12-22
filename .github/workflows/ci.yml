@@ -37,6 +37,9 @@ jobs:
       - name: Site map (niddy record keeps every test-to-file pair of the run)
         run: npm run check:map -w apps/site
 
+      - name: Site run selectively (a docs change runs only its tests and @smoke, and a map from another browser runs everything)
+        run: npm run check:run -w apps/site
+
       - name: Coverage lab (fails unless every scenario is recorded as expected)
         run: npm run lab
 
