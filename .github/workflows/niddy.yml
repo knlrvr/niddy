@@ -1,0 +1,66 @@
+name: niddy
+
+# niddy on its own repository: the site's suite (apps/site) runs through the action in action.yml.
+# On main, the full suite runs and is saved as the commit's map, then audited. On a pull request,
+# niddy selects; the site is in shadow mode (apps/site/niddy.config.ts), so the whole suite still
+# runs, is reported, and is audited. Maps and the ledger are kept on the niddy-data branch.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: write       # the niddy-data branch
+  pull-requests: write  # the report comment
+
+jobs:
+  main:
+    name: Record and audit main
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: The site's whole suite, recorded
+        run: npm test -w apps/site
+      - uses: ./
+        if: success() || failure()
+        with:
+          command: record
+          working-directory: apps/site
+      - uses: ./
+        if: success() || failure()
+        with:
+          command: audit
+          working-directory: apps/site
+
+  pull-request:
+    name: Select, report and audit
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build -w apps/site
+      - uses: ./
+        with:
+          command: select
+          working-directory: apps/site
+          comment: true
