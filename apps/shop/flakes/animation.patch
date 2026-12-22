@@ -1,0 +1,133 @@
+The test reads a button's position while its dialog is still moving, and clicks there later.
+Kind: animation
+Test: applying gear filters confirms them
+Explanation: value: action(click) target
+
+diff --git a/apps/shop/src/app/api/filters/route.ts b/apps/shop/src/app/api/filters/route.ts
+new file mode 100644
+index 0000000..31f9eeb
+--- /dev/null
++++ b/apps/shop/src/app/api/filters/route.ts
+@@ -0,0 +1,7 @@
++// The filters for the gear list. Answers after 0 to 1,000 ms.
++export const dynamic = 'force-dynamic';
++
++export async function GET() {
++  await new Promise((resolve) => setTimeout(resolve, Math.random() * 1000));
++  return Response.json({ filters: ['Freshwater', 'Saltwater'] });
++}
+diff --git a/apps/shop/src/components/filter-dialog.tsx b/apps/shop/src/components/filter-dialog.tsx
+new file mode 100644
+index 0000000..4d269c5
+--- /dev/null
++++ b/apps/shop/src/components/filter-dialog.tsx
+@@ -0,0 +1,73 @@
++'use client';
++
++import { useEffect, useState } from 'react';
++
++// The filter dialog rises 150 px into place over 600 ms. Its filters load while it moves, and
++// the Apply button appears with them, so it can appear mid-animation: the planted flake.
++export function FilterDialog() {
++  const [open, setOpen] = useState(false);
++  const [shown, setShown] = useState(false);
++  const [filters, setFilters] = useState<string[] | null>(null);
++  const [status, setStatus] = useState('');
++  useEffect(() => {
++    if (!open) return;
++    const frame = requestAnimationFrame(() => setShown(true));
++    void fetch('/api/filters')
++      .then((r) => r.json())
++      .then((body: { filters: string[] }) => setFilters(body.filters));
++    return () => cancelAnimationFrame(frame);
++  }, [open]);
++  const close = () => {
++    setOpen(false);
++    setShown(false);
++    setFilters(null);
++  };
++  return (
++    <>
++      <button type="button" onClick={() => setOpen(true)}>
++        Filters
++      </button>
++      <p id="filter-status" role="status">
++        {status}
++      </p>
++      {open && (
++        <div data-testid="dialog-backdrop" onClick={close} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.3)' }}>
++          <div
++            role="dialog"
++            aria-label="Filters"
++            onClick={(e) => e.stopPropagation()}
++            style={{
++              position: 'fixed',
++              left: '50%',
++              top: 120,
++              width: 320,
++              marginLeft: -160,
++              padding: '16px 16px 4px',
++              background: 'white',
++              transform: shown ? 'translateY(0)' : 'translateY(150px)',
++              transition: 'transform 600ms ease-out',
++            }}
++          >
++            <h2>Filters</h2>
++            {filters?.map((f) => (
++              <label key={f} style={{ display: 'block' }}>
++                <input type="checkbox" /> {f}
++              </label>
++            ))}
++            {filters && (
++              <button
++                type="button"
++                onClick={() => {
++                  setStatus('Filters applied');
++                  close();
++                }}
++              >
++                Apply
++              </button>
++            )}
++          </div>
++        </div>
++      )}
++    </>
++  );
++}
+diff --git a/apps/shop/src/app/gear/page.tsx b/apps/shop/src/app/gear/page.tsx
+new file mode 100644
+index 0000000..283be73
+--- /dev/null
++++ b/apps/shop/src/app/gear/page.tsx
+@@ -0,0 +1,10 @@
++import { FilterDialog } from '../../components/filter-dialog';
++
++export default function GearPage() {
++  return (
++    <>
++      <h1>All gear</h1>
++      <FilterDialog />
++    </>
++  );
++}
+diff --git a/apps/shop/tests/flaky/gear.spec.ts b/apps/shop/tests/flaky/gear.spec.ts
+new file mode 100644
+index 0000000..3bcfd11
+--- /dev/null
++++ b/apps/shop/tests/flaky/gear.spec.ts
+@@ -0,0 +1,14 @@
++import { expect, test } from 'niddy/playwright';
++
++// Planted flake: the test reads the Apply button's position while the dialog may still be moving,
++// waits for a checkbox (which waits for the dialog to stop), then clicks where the button was.
++test('applying gear filters confirms them', async ({ page }) => {
++  await page.goto('/gear');
++  await page.getByRole('button', { name: 'Filters' }).click();
++  const apply = page.getByRole('button', { name: 'Apply' });
++  await apply.waitFor();
++  const box = (await apply.boundingBox())!;
++  await page.getByLabel('Freshwater').check();
++  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
++  await expect(page.locator('#filter-status')).toHaveText('Filters applied', { timeout: 1000 });
++});

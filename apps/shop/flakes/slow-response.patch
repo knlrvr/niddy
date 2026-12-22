@@ -1,0 +1,67 @@
+A slow API answers near the test's 1 s wait, sometimes after it.
+Kind: timing
+Test: stock check shows the store count
+Explanation: timing: response(GET /api/stock?sku) slow
+
+diff --git a/apps/shop/src/app/api/stock/route.ts b/apps/shop/src/app/api/stock/route.ts
+new file mode 100644
+index 0000000..3e00e8b
+--- /dev/null
++++ b/apps/shop/src/app/api/stock/route.ts
+@@ -0,0 +1,7 @@
++// In-store stock, from a slow warehouse system: 300 to 1,300 ms.
++export const dynamic = 'force-dynamic';
++
++export async function GET() {
++  await new Promise((resolve) => setTimeout(resolve, 300 + Math.random() * 1000));
++  return Response.json({ sku: 'reel-200', inStore: 4 });
++}
+diff --git a/apps/shop/src/components/store-stock.tsx b/apps/shop/src/components/store-stock.tsx
+new file mode 100644
+index 0000000..87325bf
+--- /dev/null
++++ b/apps/shop/src/components/store-stock.tsx
+@@ -0,0 +1,13 @@
++'use client';
++
++import { useEffect, useState } from 'react';
++
++export function StoreStock() {
++  const [count, setCount] = useState<number | null>(null);
++  useEffect(() => {
++    void fetch('/api/stock?sku=reel-200')
++      .then((r) => r.json())
++      .then((body: { inStore: number }) => setCount(body.inStore));
++  }, []);
++  return <p id="in-store">{count === null ? 'Checking the store…' : `${count} in store`}</p>;
++}
+diff --git a/apps/shop/src/app/stock-check/page.tsx b/apps/shop/src/app/stock-check/page.tsx
+new file mode 100644
+index 0000000..85c3c15
+--- /dev/null
++++ b/apps/shop/src/app/stock-check/page.tsx
+@@ -0,0 +1,11 @@
++import { StoreStock } from '../../components/store-stock';
++
++export default function StockCheckPage() {
++  return (
++    <>
++      <h1>Pick up in store</h1>
++      <p>Baitcaster 200, at the Portland store</p>
++      <StoreStock />
++    </>
++  );
++}
+diff --git a/apps/shop/tests/flaky/stock-check.spec.ts b/apps/shop/tests/flaky/stock-check.spec.ts
+new file mode 100644
+index 0000000..0522b36
+--- /dev/null
++++ b/apps/shop/tests/flaky/stock-check.spec.ts
+@@ -0,0 +1,7 @@
++import { expect, test } from 'niddy/playwright';
++
++// Planted flake: the stock answer usually comes in under the test's 1 s wait, and sometimes not.
++test('stock check shows the store count', async ({ page }) => {
++  await page.goto('/stock-check');
++  await expect(page.locator('#in-store')).toHaveText('4 in store', { timeout: 1000 });
++});

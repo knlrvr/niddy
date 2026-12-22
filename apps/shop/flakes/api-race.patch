@@ -1,0 +1,94 @@
+Two requests race, and the page shows whichever answer came last.
+Kind: race
+Test: staff picks show the saved season
+Explanation: order: response(GET /api/picks) after response(GET /api/picks/saved)
+
+diff --git a/apps/shop/src/app/api/picks/route.ts b/apps/shop/src/app/api/picks/route.ts
+new file mode 100644
+index 0000000..d2b75b7
+--- /dev/null
++++ b/apps/shop/src/app/api/picks/route.ts
+@@ -0,0 +1,7 @@
++// The shop's all-year picks. Answers after 0 to 150 ms, as a busy server might.
++export const dynamic = 'force-dynamic';
++
++export async function GET() {
++  await new Promise((resolve) => setTimeout(resolve, Math.random() * 150));
++  return Response.json({ season: 'All-year', picks: ['Inline spinner', 'Soft jerkbait'] });
++}
+diff --git a/apps/shop/src/app/api/picks/saved/route.ts b/apps/shop/src/app/api/picks/saved/route.ts
+new file mode 100644
+index 0000000..8839e6e
+--- /dev/null
++++ b/apps/shop/src/app/api/picks/saved/route.ts
+@@ -0,0 +1,7 @@
++// The picks for the season the shopper saved. Answers after 0 to 150 ms.
++export const dynamic = 'force-dynamic';
++
++export async function GET() {
++  await new Promise((resolve) => setTimeout(resolve, Math.random() * 150));
++  return Response.json({ season: 'Winter', picks: ['Ice jig', 'Tip-up'] });
++}
+diff --git a/apps/shop/src/components/season-picks.tsx b/apps/shop/src/components/season-picks.tsx
+new file mode 100644
+index 0000000..8e043a9
+--- /dev/null
++++ b/apps/shop/src/components/season-picks.tsx
+@@ -0,0 +1,27 @@
++'use client';
++
++import { useEffect, useState } from 'react';
++
++type Picks = { season: string; picks: string[] };
++
++// Shows the all-year picks at once, then the shopper's saved season. Both requests start
++// together and each answer replaces the last, so if the all-year answer comes second it
++// overwrites the saved season: the planted race.
++export function SeasonPicks() {
++  const [picks, setPicks] = useState<Picks | null>(null);
++  useEffect(() => {
++    void fetch('/api/picks').then((r) => r.json()).then(setPicks);
++    void fetch('/api/picks/saved').then((r) => r.json()).then(setPicks);
++  }, []);
++  if (!picks) return <p>Loading picks…</p>;
++  return (
++    <section>
++      <h2 id="season">{picks.season} picks</h2>
++      <ul>
++        {picks.picks.map((p) => (
++          <li key={p}>{p}</li>
++        ))}
++      </ul>
++    </section>
++  );
++}
+diff --git a/apps/shop/src/app/picks/page.tsx b/apps/shop/src/app/picks/page.tsx
+new file mode 100644
+index 0000000..407a6a3
+--- /dev/null
++++ b/apps/shop/src/app/picks/page.tsx
+@@ -0,0 +1,10 @@
++import { SeasonPicks } from '../../components/season-picks';
++
++export default function PicksPage() {
++  return (
++    <>
++      <h1>Staff picks</h1>
++      <SeasonPicks />
++    </>
++  );
++}
+diff --git a/apps/shop/tests/flaky/picks.spec.ts b/apps/shop/tests/flaky/picks.spec.ts
+new file mode 100644
+index 0000000..91e115f
+--- /dev/null
++++ b/apps/shop/tests/flaky/picks.spec.ts
+@@ -0,0 +1,8 @@
++import { expect, test } from 'niddy/playwright';
++
++// Planted flake: two requests race, and the page shows whichever answer came last.
++test('staff picks show the saved season', async ({ page }) => {
++  await page.goto('/picks');
++  await page.waitForLoadState('networkidle');
++  await expect(page.locator('#season')).toHaveText('Winter picks', { timeout: 500 });
++});

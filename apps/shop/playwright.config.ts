@@ -7,6 +7,8 @@ const runName = process.env.NIDDY_RUN ?? process.env.NIDDY_MODE ?? 'snapshot';
 
 export default defineConfig<NiddyOptions>({
   testDir: 'tests',
+  // The planted flakes run on their own: playwright.flaky.config.ts.
+  testIgnore: 'flaky/**',
   // Clears this run's records from earlier runs, so .niddy only holds the latest attempts.
   globalSetup: niddyGlobalSetup,
   fullyParallel: true,

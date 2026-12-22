@@ -1,0 +1,79 @@
+The test clicks before the page has the data its click handler needs.
+Kind: order
+Test: reserving a reel confirms the pickup
+Explanation: order: action(click Reserve) before response(GET /api/member)
+
+diff --git a/apps/shop/src/app/api/member/route.ts b/apps/shop/src/app/api/member/route.ts
+new file mode 100644
+index 0000000..7baf998
+--- /dev/null
++++ b/apps/shop/src/app/api/member/route.ts
+@@ -0,0 +1,7 @@
++// The shopper's membership, which reserving needs. Answers after 0 to 120 ms.
++export const dynamic = 'force-dynamic';
++
++export async function GET() {
++  await new Promise((resolve) => setTimeout(resolve, Math.random() * 120));
++  return Response.json({ member: true, store: 'Portland' });
++}
+diff --git a/apps/shop/src/components/reserve-button.tsx b/apps/shop/src/components/reserve-button.tsx
+new file mode 100644
+index 0000000..9f45c98
+--- /dev/null
++++ b/apps/shop/src/components/reserve-button.tsx
+@@ -0,0 +1,24 @@
++'use client';
++
++import { useEffect, useState } from 'react';
++
++// The button is on the page, enabled, from the first paint, but reserving needs the shopper's
++// membership, fetched once the page is interactive. A click before that answer does nothing:
++// the planted flake.
++export function ReserveButton() {
++  const [member, setMember] = useState<{ store: string } | null>(null);
++  const [status, setStatus] = useState('');
++  useEffect(() => {
++    void fetch('/api/member').then((r) => r.json()).then(setMember);
++  }, []);
++  return (
++    <>
++      <button type="button" onClick={() => member && setStatus(`Reserved for pickup in ${member.store}`)}>
++        Reserve
++      </button>
++      <p id="reserve-status" role="status">
++        {status}
++      </p>
++    </>
++  );
++}
+diff --git a/apps/shop/src/app/reserve/page.tsx b/apps/shop/src/app/reserve/page.tsx
+new file mode 100644
+index 0000000..fb94284
+--- /dev/null
++++ b/apps/shop/src/app/reserve/page.tsx
+@@ -0,0 +1,11 @@
++import { ReserveButton } from '../../components/reserve-button';
++
++export default function ReservePage() {
++  return (
++    <>
++      <h1>Reserve a reel</h1>
++      <p>Baitcaster 200</p>
++      <ReserveButton />
++    </>
++  );
++}
+diff --git a/apps/shop/tests/flaky/reserve.spec.ts b/apps/shop/tests/flaky/reserve.spec.ts
+new file mode 100644
+index 0000000..9d6d2e7
+--- /dev/null
++++ b/apps/shop/tests/flaky/reserve.spec.ts
+@@ -0,0 +1,8 @@
++import { expect, test } from 'niddy/playwright';
++
++// Planted flake: the click can land before the page has what it needs to handle it.
++test('reserving a reel confirms the pickup', async ({ page }) => {
++  await page.goto('/reserve');
++  await page.getByRole('button', { name: 'Reserve' }).click();
++  await expect(page.locator('#reserve-status')).toHaveText('Reserved for pickup in Portland', { timeout: 1000 });
++});

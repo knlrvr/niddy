@@ -1,0 +1,137 @@
+The test before leaves data behind, and its cleanup isn't awaited.
+Kind: state
+Test: a new shopper has no trip drafts
+Explanation: value: response(GET /api/trip-drafts) body
+
+diff --git a/apps/shop/src/app/api/trip-drafts/route.ts b/apps/shop/src/app/api/trip-drafts/route.ts
+new file mode 100644
+index 0000000..d83d07b
+--- /dev/null
++++ b/apps/shop/src/app/api/trip-drafts/route.ts
+@@ -0,0 +1,29 @@
++// Trip drafts, kept in the server's memory per test database: the suite gives each worker its
++// own (the x-test-db header), as parallel suites often do. DELETE clears one, after 0 to 300 ms,
++// as a slow database would.
++export const dynamic = 'force-dynamic';
++
++const store = globalThis as unknown as { tripDrafts?: Map<string, string[]> };
++
++function drafts(request: Request): string[] {
++  store.tripDrafts ??= new Map();
++  const db = request.headers.get('x-test-db') ?? 'shared';
++  if (!store.tripDrafts.has(db)) store.tripDrafts.set(db, []);
++  return store.tripDrafts.get(db)!;
++}
++
++export function GET(request: Request) {
++  return Response.json({ drafts: drafts(request) });
++}
++
++export async function POST(request: Request) {
++  const { name } = (await request.json()) as { name: string };
++  drafts(request).push(name);
++  return Response.json({ drafts: drafts(request) });
++}
++
++export async function DELETE(request: Request) {
++  await new Promise((resolve) => setTimeout(resolve, Math.random() * 300));
++  drafts(request).length = 0;
++  return Response.json({ drafts: [] });
++}
+diff --git a/apps/shop/src/components/trip-drafts.tsx b/apps/shop/src/components/trip-drafts.tsx
+new file mode 100644
+index 0000000..ff82a15
+--- /dev/null
++++ b/apps/shop/src/components/trip-drafts.tsx
+@@ -0,0 +1,40 @@
++'use client';
++
++import { useEffect, useState } from 'react';
++
++export function TripDrafts() {
++  const [drafts, setDrafts] = useState<string[] | null>(null);
++  useEffect(() => {
++    void fetch('/api/trip-drafts')
++      .then((r) => r.json())
++      .then((body: { drafts: string[] }) => setDrafts(body.drafts));
++  }, []);
++  return (
++    <section>
++      {drafts === null ? (
++        <p>Loading drafts…</p>
++      ) : drafts.length === 0 ? (
++        <p id="drafts-empty">No drafts yet</p>
++      ) : (
++        <ul id="drafts">
++          {drafts.map((d, i) => (
++            <li key={i}>{d}</li>
++          ))}
++        </ul>
++      )}
++      <form
++        onSubmit={async (e) => {
++          e.preventDefault();
++          const name = String(new FormData(e.currentTarget).get('name') ?? '');
++          const response = await fetch('/api/trip-drafts', { method: 'POST', body: JSON.stringify({ name }) });
++          setDrafts(((await response.json()) as { drafts: string[] }).drafts);
++        }}
++      >
++        <label>
++          Trip name <input name="name" />
++        </label>
++        <button type="submit">Save draft</button>
++      </form>
++    </section>
++  );
++}
+diff --git a/apps/shop/src/app/trip-drafts/page.tsx b/apps/shop/src/app/trip-drafts/page.tsx
+new file mode 100644
+index 0000000..7f3215b
+--- /dev/null
++++ b/apps/shop/src/app/trip-drafts/page.tsx
+@@ -0,0 +1,10 @@
++import { TripDrafts } from '../../components/trip-drafts';
++
++export default function TripDraftsPage() {
++  return (
++    <>
++      <h1>Trip drafts</h1>
++      <TripDrafts />
++    </>
++  );
++}
+diff --git a/apps/shop/tests/flaky/trip-drafts.spec.ts b/apps/shop/tests/flaky/trip-drafts.spec.ts
+new file mode 100644
+index 0000000..7c699ce
+--- /dev/null
++++ b/apps/shop/tests/flaky/trip-drafts.spec.ts
+@@ -0,0 +1,29 @@
++import { expect, test as base } from 'niddy/playwright';
++
++// Each worker process gets a test database of its own, named after it, so workers never see each
++// other's data. Tests in the same worker share it.
++const test = base.extend<object, { testDb: string }>({
++  testDb: [async ({}, use, workerInfo) => use(`worker-${workerInfo.workerIndex}`), { scope: 'worker' }],
++  extraHTTPHeaders: async ({ testDb }, use) => use({ 'x-test-db': testDb }),
++});
++
++// These two run in order, in one worker.
++test.describe.configure({ mode: 'default' });
++
++// Clears the worker's database after each test, but doesn't wait for it: the planted bug.
++test.afterEach(({ baseURL, testDb }) => {
++  void fetch(`${baseURL}/api/trip-drafts`, { method: 'DELETE', headers: { 'x-test-db': testDb } }).catch(() => {});
++});
++
++test('saving a trip draft lists it', async ({ page }) => {
++  await page.goto('/trip-drafts');
++  await page.getByLabel('Trip name').fill('Dawn on the Kennebec');
++  await page.getByRole('button', { name: 'Save draft' }).click();
++  await expect(page.locator('#drafts')).toContainText('Dawn on the Kennebec');
++});
++
++// Planted flake: the test before this one left a draft, and its clearing may not have landed yet.
++test('a new shopper has no trip drafts', async ({ page }) => {
++  await page.goto('/trip-drafts');
++  await expect(page.locator('#drafts-empty')).toHaveText('No drafts yet', { timeout: 1000 });
++});
