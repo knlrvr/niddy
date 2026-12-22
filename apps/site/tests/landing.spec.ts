@@ -41,11 +41,11 @@ test.describe('landing page', () => {
     await expect(selected).toHaveText('2');
   });
 
-  test('copies the clone command', async ({ page, context }) => {
+  test('copies the install command', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.goto('/');
     const command = page.locator('.hero [data-copy-text]');
-    await expect(command).toHaveText(/^git clone https:\/\/github\.com\/.+\/niddy\.git$/);
+    await expect(command).toHaveText('npm install -D niddy');
     await page.locator('.hero [data-copy-button]').click();
     await expect(page.locator('.hero [data-copy-button]')).toHaveText('Copied');
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await command.textContent());
@@ -62,7 +62,7 @@ test.describe('landing page', () => {
 test.describe('mobile', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  for (const path of ['/', '/docs.html']) {
+  for (const path of ['/', '/docs.html', '/status.html']) {
     test(`${path} never scrolls sideways`, async ({ page }) => {
       await page.goto(path);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

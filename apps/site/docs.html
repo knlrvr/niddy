@@ -22,12 +22,13 @@
         <nav id="site-nav" class="site-nav" aria-label="Main">
           <a href="/#how">How it works</a>
           <a href="/#audit">The audit</a>
+          <a href="/status.html">Roadmap</a>
           <a href="/docs.html" aria-current="page">Docs</a>
           <a data-repo-link href="#" rel="noopener">GitHub</a>
         </nav>
         <a class="button button-outline header-cta" href="/">Back to the overview</a>
       </div>
-      <p class="ticker"><span class="dot" aria-hidden="true"></span><span>Prototype · Recording, selection and the audit work today</span><span class="ticker-more">· Checked against 44 injected bugs, and run on its own pull requests in shadow mode</span></p>
+      <p class="ticker"><span class="dot" aria-hidden="true"></span><span>Prototype</span></p>
     </header>
 
     <main id="main" class="frame docs">
@@ -35,8 +36,7 @@
           <p class="label"><span class="dot" aria-hidden="true"></span>Docs · Five steps</p>
           <h1 id="docs-title">Quickstart</h1>
           <p class="lede">
-            Record which source files each of your Playwright tests runs, then read the map. Five steps, about ten minutes. Once a map is saved
-            on your main branch, <code>npx niddy select --base main --run</code> runs only the tests your branch's changes touched.
+            Record which source files each of your Playwright tests runs, then read the map. Five steps, about ten minutes.
           </p>
       </section>
 
@@ -66,10 +66,7 @@ export const test = mergeTests(myFixtures, niddy);</code></pre>
           </li>
           <li>
             <h2>Launch Chromium with niddy's arguments</h2>
-            <p>
-              Coverage comes from Chromium only. One Chrome feature, RenderDocument, throws away a page's coverage on navigation, so niddy turns it
-              off. niddy's global setup clears the last run's records before each run.
-            </p>
+            <p>Coverage comes from Chromium. niddy's launch arguments keep a page's coverage across navigations, and its global setup clears the last run's records.</p>
             <div class="code" data-copy-root>
               <pre><code data-copy-text>// playwright.config.ts
 import { defineConfig, devices } from '@playwright/test';
@@ -87,8 +84,8 @@ export default defineConfig({
           </li>
           <li>
             <h2>Build with source maps</h2>
-            <p>niddy maps the bundled code the browser ran back to your files. It reads source maps from <code>dist/</code> by default.</p>
-            <p>Using Next.js? Set <code>productionBrowserSourceMaps: true</code> in <code>next.config</code>, and add <code>niddyDistDir: '.next'</code> and <code>niddyPublicPath: '/_next/'</code> to Playwright's <code>use</code>. For types, import <code>NiddyOptions</code> and call <code>defineConfig&lt;NiddyOptions&gt;()</code>.</p>
+            <p>niddy maps the code the browser ran back to your files, reading source maps from <code>dist/</code> by default.</p>
+            <p>Using Next.js? Set <code>productionBrowserSourceMaps: true</code> in <code>next.config</code>, and add <code>niddyDistDir: '.next'</code> and <code>niddyPublicPath: '/_next/'</code> to Playwright's <code>use</code> (typed with <code>defineConfig&lt;NiddyOptions&gt;()</code>).</p>
             <div class="code" data-copy-root>
               <pre><code data-copy-text>// vite.config.ts
 export default defineConfig({ build: { sourcemap: true } });</code></pre>
@@ -97,7 +94,7 @@ export default defineConfig({ build: { sourcemap: true } });</code></pre>
           </li>
           <li>
             <h2>Run your tests and read the map</h2>
-            <p>Each test writes a small JSON file to <code>.niddy/</code>. The doctor checks your setup, says how many tests were recorded, and checks that no record holds your source code; it exits with an error if any test wasn't recorded or any record does. The map lists every test with the files it ran, then every file with how many tests ran it.</p>
+            <p>Each test writes a small record to <code>.niddy/</code>. <code>niddy doctor</code> checks the setup and that every test was recorded; <code>niddy map</code> lists each test with the files it ran.</p>
             <div class="code" data-copy-root>
               <pre><code data-copy-text>npx playwright test
 npx niddy doctor
@@ -108,18 +105,31 @@ npx niddy map</code></pre>
         </ol>
       </section>
 
-      <section class="band docs-limits" data-index="03" aria-labelledby="limits-title">
+      <section class="band docs-select" data-index="03" aria-labelledby="select-title">
+          <p class="label"><span class="dot" aria-hidden="true"></span>Then</p>
+          <h2 id="select-title">Pick the tests for a pull request</h2>
+          <p>Save the map on main after a full run, then let niddy pick a branch's tests. It starts in shadow mode: it shows its pick but runs everything, so you can see how it does before you rely on it. Set <code>mode: 'selective'</code> in <code>niddy.config.ts</code> to run only the pick, except on a sample of pull requests that still run everything for the audit.</p>
+          <div class="code" data-copy-root>
+            <pre><code data-copy-text># on main, after a full run
+npx niddy record
+
+# on a branch
+npx niddy select --base main --run</code></pre>
+            <button class="code-copy" type="button" data-copy-button>Copy</button>
+          </div>
+          <p>In GitHub Actions, niddy's action does this for you and writes the report to the job summary. See <a href="https://github.com/knlrvr/niddy#in-github-actions">the README</a>.</p>
+      </section>
+
+      <section class="band docs-limits" data-index="04" aria-labelledby="limits-title">
           <p class="label"><span class="dot" aria-hidden="true"></span>Before you rely on it</p>
           <h2 id="limits-title">Known limits</h2>
           <ul>
-            <li>Chromium only. Firefox and WebKit have no coverage API.</li>
-            <li>Turning off RenderDocument means tests run in a slightly different Chrome than your users have. Compare your suite's results with and without it. niddy's own two suites show no difference.</li>
-            <li>Shared workers, and workers or frames nested inside a cross-site iframe, aren't recorded yet. A service worker the browser stops before the test ends, or a cross-site iframe your page removes, can't be fully read, so that test is marked incomplete.</li>
-            <li>A page that closes mid-test some other way than <code>page.close()</code> or <code>window.close()</code>, such as a crash, is marked incomplete rather than recorded.</li>
-            <li>Coverage is read per function. A small module the minifier inlined into a function that ran counts as run, even if its branch didn't: that can select an extra test, never miss one.</li>
-            <li>A page shared across tests, such as one a serial group opens in <code>beforeAll</code>, is recorded. What runs on it between tests counts toward the next test, so <code>beforeAll</code> work is in the first test's record.</li>
-            <li>Recording adds about 9% to the run time of niddy's Next.js test suite.</li>
-            <li>Tested so far with Vite builds and a Next.js App Router storefront built with Turbopack. Monorepos are next. Server components never reach the browser, so they're never recorded.</li>
+            <li>Chromium only. Firefox and WebKit have no coverage API, so tests niddy picks in Chromium run in every browser.</li>
+            <li>niddy turns off Chrome's RenderDocument feature, which throws coverage away on navigation. Compare your suite's results with and without it.</li>
+            <li>Browser code only. Server code, such as Next.js server components, isn't recorded, so a change to it runs everything.</li>
+            <li>Shared workers, and workers or frames inside a cross-site iframe, aren't recorded yet. A service worker the browser stops mid-test can't be fully read, so that test is marked incomplete.</li>
+            <li>Recording added about 9% to the run time of a Next.js suite in niddy's own measurements.</li>
+            <li>Tested with Vite apps and a Next.js App Router app built with Turbopack.</li>
           </ul>
       </section>
     </main>
@@ -144,6 +154,7 @@ npx niddy map</code></pre>
             <li><a href="/">Overview</a></li>
             <li><a href="/#how">How it works</a></li>
             <li><a href="/#audit">The audit</a></li>
+            <li><a href="/status.html">Roadmap</a></li>
             <li><a href="/docs.html">Quickstart</a></li>
           </ul>
         </nav>

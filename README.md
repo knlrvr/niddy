@@ -21,17 +21,18 @@ npm run demo
 `npm run demo` builds niddy's own website, runs its Playwright suite with niddy recording, then prints the map:
 
 ```
-niddy map: run "snapshot", 13 tests, 6 source files
+niddy map: run "snapshot", 16 tests, 10 source files
 
 tests/docs.spec.ts › each quickstart code block copies its own text
     src/docs.ts  (loaded only)
     src/shared/chrome.ts
-    src/site-config.ts  (loaded only)
+    src/shared/knit-wordmark.ts
+    src/shared/page.ts
 ...
 Tests per source file:
-      3  src/docs.ts
-      8  src/main.ts
-     10  src/shared/chrome.ts
+      5  src/docs.ts
+     11  src/main.ts
+     16  src/shared/chrome.ts
 ...
 ```
 
