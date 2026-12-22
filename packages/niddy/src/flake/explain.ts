@@ -4,9 +4,10 @@
 // and turns them into ranked hypotheses.
 
 import { alignRuns, type Alignment } from './align.ts';
-import { extractFacts, groupHypotheses, type Hypothesis } from './facts.ts';
+import { extractFacts, groupHypotheses } from './facts.ts';
 import { settingKey, type Execution, type FlakeManifest } from './repro.ts';
 import { loadRuns } from './runs.ts';
+import { assess, type Assessed } from './stats.ts';
 
 export type SettingSummary = { key: string; passed: number; failed: number; executions: number };
 
@@ -24,7 +25,8 @@ export type Explanation = {
   /** Redaction policies of the runs: comparing runs recorded under two would mislead. */
   policies: string[];
   alignment: Alignment;
-  hypotheses: Hypothesis[];
+  /** Ranked, each tested and labelled with its confidence. */
+  hypotheses: Assessed[];
 };
 
 /** Every setting in a manifest, with its counts. */
@@ -66,7 +68,7 @@ export function explain(outDir: string, manifest: FlakeManifest, setting?: strin
   const runs = loaded.runs.filter((r) => r.policy === policy);
   const skipped = [...loaded.skipped, ...loaded.runs.filter((r) => r.policy !== policy).map((r) => `${r.execution}/${r.record}: recorded under redaction policy ${r.policy}, not ${policy}`)];
   const alignment = alignRuns(runs);
-  const hypotheses = groupHypotheses(alignment, extractFacts(alignment));
+  const hypotheses = assess(alignment, groupHypotheses(alignment, extractFacts(alignment)));
   return {
     test: manifest.test,
     setting: chosen,
