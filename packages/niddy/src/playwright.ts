@@ -34,6 +34,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RECORD_SCHEMA, describeAttempt, describeTest, recordFileName } from './attempt.ts';
+import { describeEnvironment } from './environment.ts';
 import { runNameFromEnv } from './global-setup.ts';
 import { EventRecorder, resolveEventOptions, type NiddyEventOptions } from './events.ts';
 import { CoverageMapper, type ScriptCoverage } from './map-coverage.ts';
@@ -587,7 +588,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
         unmappedScripts: sorted(new Set([...sets.unmappedScripts].map(withoutUrlSecrets))),
         sourceMaps: sorted(sets.sourceMaps),
         errors: errors.map(withoutUrlSecrets),
-        env: { playwright: testInfo.config.version, browser: context.browser()?.version() ?? null },
+        env: { playwright: testInfo.config.version, browser: context.browser()?.version() ?? null, ...describeEnvironment(testInfo.config.workers ?? null) },
         events: events && eventsFile ? { file: eventsFile, policy: events.policy.id } : null,
         stress,
       };

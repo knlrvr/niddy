@@ -4,10 +4,11 @@
 // and turns them into ranked hypotheses.
 
 import { alignRuns, type Alignment } from './align.ts';
+import { compareEnvironments, environmentFacts, type EnvironmentComparison } from './environment.ts';
 import { extractFacts, groupHypotheses } from './facts.ts';
 import { settingKey, type Execution, type FlakeManifest } from './repro.ts';
 import { loadRuns } from './runs.ts';
-import { assess, type Assessed } from './stats.ts';
+import { ALPHA, MIN_EFFECT, assess, type Assessed } from './stats.ts';
 
 export type SettingSummary = { key: string; passed: number; failed: number; executions: number };
 
@@ -25,7 +26,11 @@ export type Explanation = {
   /** Redaction policies of the runs: comparing runs recorded under two would mislead. */
   policies: string[];
   alignment: Alignment;
-  /** Ranked, each tested and labelled with its confidence. */
+  /** Environment values that vary across the compared runs, with their counts. */
+  environment: EnvironmentComparison[];
+  /** Whether an environment hypothesis holds up (q and effect size), and so leads. */
+  environmentLeads: boolean;
+  /** Ranked, each tested and labelled with its confidence. Environment first when it holds up. */
   hypotheses: Assessed[];
 };
 
@@ -68,7 +73,10 @@ export function explain(outDir: string, manifest: FlakeManifest, setting?: strin
   const runs = loaded.runs.filter((r) => r.policy === policy);
   const skipped = [...loaded.skipped, ...loaded.runs.filter((r) => r.policy !== policy).map((r) => `${r.execution}/${r.record}: recorded under redaction policy ${r.policy}, not ${policy}`)];
   const alignment = alignRuns(runs);
-  const hypotheses = assess(alignment, groupHypotheses(alignment, extractFacts(alignment)));
+  const ranked = assess(alignment, groupHypotheses(alignment, [...environmentFacts(alignment), ...extractFacts(alignment)]));
+  // Environments are compared first: one that holds up goes above every app-level hypothesis.
+  const holdsUp = (h: Assessed) => h.lead.kind === 'environment' && h.q < ALPHA && h.effect >= MIN_EFFECT && h.confidence !== 'not enough evidence';
+  const hypotheses = [...ranked.filter(holdsUp), ...ranked.filter((h) => !holdsUp(h))];
   return {
     test: manifest.test,
     setting: chosen,
@@ -79,6 +87,8 @@ export function explain(outDir: string, manifest: FlakeManifest, setting?: strin
     skipped,
     policies: [...policyCounts.keys()],
     alignment,
+    environment: compareEnvironments(runs),
+    environmentLeads: hypotheses.length > 0 && holdsUp(hypotheses[0]),
     hypotheses,
   };
 }
