@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>niddy quickstart</title>
-    <meta name="description" content="Record which source files each Playwright test runs, in five steps." />
+    <meta name="description" content="Record which source files each Playwright test runs, in five steps, then pick tests and explain flaky ones." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body>
@@ -22,6 +22,7 @@
         <nav id="site-nav" class="site-nav" aria-label="Main">
           <a href="/#how">How it works</a>
           <a href="/#audit">The audit</a>
+          <a href="/#flaky">Flaky tests</a>
           <a href="/status.html">Roadmap</a>
           <a href="/docs.html" aria-current="page">Docs</a>
           <a data-repo-link href="#" rel="noopener">GitHub</a>
@@ -120,7 +121,26 @@ npx niddy select --base main --run</code></pre>
           <p>In GitHub Actions, niddy's action does this for you and writes the report to the job summary. See <a href="https://github.com/knlrvr/niddy#in-github-actions">the README</a>.</p>
       </section>
 
-      <section class="band docs-limits" data-index="04" aria-labelledby="limits-title">
+      <section class="band docs-select" data-index="04" aria-labelledby="flaky-title">
+          <p class="label"><span class="dot" aria-hidden="true"></span>When a test flakes</p>
+          <h2 id="flaky-title">Explain a flaky test</h2>
+          <p>Rerun the test until it has passing and failing runs to compare, then ask what tells them apart. niddy compares the environments first, then the order of events, timing, responses and starting state, and labels each explanation strong, suggestive or not enough evidence. <code>--html</code> writes a failing run beside a passing one, with the deciding events highlighted.</p>
+          <div class="code" data-copy-root>
+            <pre><code data-copy-text># name the test by its title, part of it, or its ID
+npx niddy flake repro "checkout pays by card"
+npx niddy flake explain "checkout pays by card" --html why.html
+
+# test the explanation by delaying the response it names
+npx niddy flake verify "checkout pays by card"
+
+# group flaky tests by their most likely explanation
+npx niddy flake clusters</code></pre>
+            <button class="code-copy" type="button" data-copy-button>Copy</button>
+          </div>
+          <p><code>flake repro</code> records events for its own runs: actions, requests and console messages, redacted before they're written. See <a href="https://github.com/knlrvr/niddy#explaining-flaky-tests">the README</a> for how the labels are decided and what's recorded.</p>
+      </section>
+
+      <section class="band docs-limits" data-index="05" aria-labelledby="limits-title">
           <p class="label"><span class="dot" aria-hidden="true"></span>Before you rely on it</p>
           <h2 id="limits-title">Known limits</h2>
           <ul>
@@ -130,6 +150,7 @@ npx niddy select --base main --run</code></pre>
             <li>Shared workers, and workers or frames inside a cross-site iframe, aren't recorded yet. A service worker the browser stops mid-test can't be fully read, so that test is marked incomplete.</li>
             <li>Recording added about 9% to the run time of a Next.js suite in niddy's own measurements.</li>
             <li>Tested with Vite apps and a Next.js App Router app built with Turbopack.</li>
+            <li>Flaky-test explanations are checked against flakes planted in a test app, not yet against real flaky tests. An explanation is evidence, not proof.</li>
           </ul>
       </section>
     </main>
@@ -145,7 +166,7 @@ npx niddy select --base main --run</code></pre>
             </svg>
             <span>niddy</span>
           </a>
-          <p>Evidence-based test selection for Playwright. Free and open source, with no hosted service.</p>
+          <p>Evidence-based test selection and flaky-test analysis for Playwright. Free and open source, with no hosted service.</p>
         </div>
 
         <nav class="footer-links" aria-labelledby="footer-project">
@@ -154,6 +175,7 @@ npx niddy select --base main --run</code></pre>
             <li><a href="/">Overview</a></li>
             <li><a href="/#how">How it works</a></li>
             <li><a href="/#audit">The audit</a></li>
+            <li><a href="/#flaky">Flaky tests</a></li>
             <li><a href="/status.html">Roadmap</a></li>
             <li><a href="/docs.html">Quickstart</a></li>
           </ul>
