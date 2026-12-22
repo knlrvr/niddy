@@ -6,7 +6,8 @@
 //   - the latency took effect: the page's own request took at least the added 80 ms;
 //   - run again under the same stress, it adds no batch, as it already has enough;
 //   - run under other stress, it starts counting from zero;
-//   - `niddy flake explain` compares exactly the runs repro collected under the setting it picks.
+//   - `niddy flake explain` compares exactly the runs repro collected under the setting it picks,
+//     and labels nothing about a coin flip strong.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -61,6 +62,7 @@ const explained = JSON.parse(execFileSync(process.execPath, [niddy, 'flake', 'ex
 check(explained.passed === first.passed && explained.failed === first.failed, `explain compared ${explained.passed} passing and ${explained.failed} failing runs, repro collected ${first.passed} and ${first.failed}`);
 check(explained.executions === first.executions && explained.skipped.length === 0, `explain used ${explained.executions} batches and left out ${explained.skipped.length} attempts`);
 check(explained.reference.length >= 1 && explained.reference[0].label === 'w0 start', `explain's reference windows: ${JSON.stringify(explained.reference)}`);
+check(explained.hypotheses.every((h) => h.confidence !== 'strong'), `a coin flip has no strong explanation: ${explained.hypotheses.map((h) => `${h.lead.text} [${h.confidence}]`).join('; ') || 'none'}`);
 
 if (problems.length) {
   console.error(`Repro check failed:\n${problems.map((p) => `  - ${p}`).join('\n')}`);

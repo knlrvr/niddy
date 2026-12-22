@@ -832,8 +832,9 @@ async function flakeExplain() {
   }
   console.log('');
   for (const [i, h] of result.hypotheses.slice(0, top).entries()) {
-    console.log(`${i + 1}. ${h.lead.text}`);
-    console.log(`   in ${h.failing.with} of ${h.failing.of} failing runs and ${h.passing.with} of ${h.passing.of} passing runs${h.facts.length > 1 ? `, with ${h.facts.length - 1} linked fact${h.facts.length === 2 ? '' : 's'}` : ''}`);
+    console.log(`${i + 1}. ${h.lead.text} [${h.confidence}]`);
+    console.log(`   in ${h.failing.with} of ${h.failing.of} failing runs and ${h.passing.with} of ${h.passing.of} passing runs${h.facts.length > 1 ? `, with ${h.facts.length - 1} linked fact${h.facts.length === 2 ? '' : 's'}` : ''}; q = ${h.q.toPrecision(2)}, holds in ${h.executionsHolding} of ${result.executions} batch${result.executions === 1 ? '' : 'es'}`);
+    if (h.confidence !== 'strong' && h.missing.length) console.log(`   needs: ${h.missing.join('; ')}`);
   }
 }
 
