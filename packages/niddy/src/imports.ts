@@ -2,7 +2,7 @@
 // for files the map doesn't know (new files, type-only files, CSS modules), linking them through
 // their importers.
 //
-// The scan reads every script and stylesheet git knows in the project (tracked, or untracked and
+// The scan reads every script, stylesheet and JSON file git knows in the project (tracked, or untracked and
 // not ignored), and finds import, export-from, dynamic import() and require() specifiers, type-only
 // imports included. Relative specifiers are resolved the way bundlers do (extensions, index
 // files, .js written for .ts), and so are the project tsconfig's or jsconfig's `paths`. Package
@@ -12,7 +12,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|css|scss|sass|less)$/;
+// JSON is read so test data and config imported from scripts resolve; it imports nothing itself.
+const SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|css|scss|sass|less|json)$/;
 const EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.d.ts', '.vue', '.svelte', '.astro'];
 
 // import x from 'a'; import { x } from 'a'; import type { X } from 'a'; import 'a'; export * from 'a';
@@ -69,6 +70,7 @@ export class ImportGraph {
   constructor(files: Map<string, string>, aliases: Aliases = []) {
     this.files = new Set(files.keys());
     for (const [file, text] of files) {
+      if (file.endsWith('.json')) continue;
       for (const spec of specifiers(text)) {
         const target = this.resolve(file, spec, aliases);
         if (target && target !== file) this.importers.set(target, (this.importers.get(target) ?? new Set()).add(file));

@@ -65,6 +65,15 @@ describe('ImportGraph', () => {
     for (const file of ['src/lib/money.ts', 'src/lib/tax.ts', 'src/cart/index.tsx', 'src/app.module.css']) assert.deepEqual(g.importersOf(file), ['src/app.tsx'], file);
   });
 
+  test('resolves JSON imports, and reads nothing out of JSON itself', () => {
+    const g = graph({
+      'tests/helpers.ts': "import products from './fixtures/products.json' with { type: 'json' };",
+      'tests/fixtures/products.json': '{ "note": "import x from \'./helpers\'" }',
+    });
+    assert.deepEqual(g.importersOf('tests/fixtures/products.json'), ['tests/helpers.ts']);
+    assert.deepEqual(g.importersOf('tests/helpers.ts'), []);
+  });
+
   test('resolves tsconfig paths, and skips packages and files that are not there', () => {
     const g = graph(
       { 'src/app/page.tsx': "import { Button } from '@/components/button'; import x from 'react'; import y from './missing';", 'src/components/button.tsx': '' },

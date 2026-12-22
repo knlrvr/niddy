@@ -1,5 +1,4 @@
-// One test per row of the design doc's selection table, through selectTests. The test helper
-// row's own rule comes in 3.6; until then a helper runs the whole suite, with the reason.
+// One test per row of the design doc's selection table, through selectTests.
 //
 //   | Change                                              | What runs                                 |
 //   | --------------------------------------------------- | ----------------------------------------- |
@@ -48,9 +47,15 @@ describe("the design doc's selection table", () => {
     assert.deepEqual(s.tests.map((t) => t.id), ['adds', 'pays']);
   });
 
-  test('a test file runs whole; a test helper runs everything until helpers are traced (3.6)', () => {
+  test('a test file runs whole, and a test helper runs every spec that imports it', () => {
     assert.deepEqual(select([change('modified', 'tests/cart.spec.ts')]).files.map((f) => f.file), ['tests/cart.spec.ts']);
-    assert.deepEqual(rules([change('modified', 'tests/helpers.ts')]), ['not-in-map']);
+    const importersOf = (p: string) => (p === 'tests/helpers.ts' ? ['tests/cart.spec.ts', 'tests/checkout.spec.ts'] : []);
+    const s = select([change('modified', 'tests/helpers.ts')], { importersOf });
+    assert.deepEqual(s.runAll, []);
+    assert.deepEqual(s.files, [
+      { file: 'tests/cart.spec.ts', reasons: ['it imports tests/helpers.ts (modified)'] },
+      { file: 'tests/checkout.spec.ts', reasons: ['it imports tests/helpers.ts (modified)'] },
+    ]);
   });
 
   test('a deleted source file runs every test that touched it on main', () => {
@@ -213,5 +218,46 @@ describe('linking a file the map does not know through its importers', () => {
   test('a renamed file is followed from its new path', () => {
     const renamed = { ...change('renamed', 'src/lib/format.ts'), oldPath: 'src/lib/fmt.ts', oldRepoPath: 'src/lib/fmt.ts' };
     assert.deepEqual(select([renamed], { importersOf }).tests.map((t) => t.id), ['adds', 'pays']);
+  });
+});
+
+describe('test helpers', () => {
+  // tests/fixtures/products.json <- tests/helpers/data.ts <- tests/helpers/cart.ts <- tests/cart.spec.ts
+  //                                                       <- tests/checkout.spec.ts
+  // tests/helpers/auth.ts <- tests/auth.setup.ts (a setup project's file, in the map)
+  //                       <- playwright.config.ts
+  const graph: Record<string, string[]> = {
+    'tests/fixtures/products.json': ['tests/helpers/data.ts'],
+    'tests/helpers/data.ts': ['tests/helpers/cart.ts', 'tests/checkout.spec.ts'],
+    'tests/helpers/cart.ts': ['tests/cart.spec.ts'],
+    'tests/helpers/session.ts': ['tests/auth.setup.ts'],
+    'tests/helpers/auth.ts': ['tests/auth.setup.ts', 'playwright.config.ts'],
+    'tests/helpers/unused.ts': [],
+  };
+  const importersOf = (p: string) => graph[p] ?? [];
+  const setupMap = buildMap([...Object.entries(map.tests).map(([id, t]) => rec(id, t.file, t.touched)), rec('sign in', 'tests/auth.setup.ts', ['src/app/actions.ts'])], map.meta);
+
+  test('a helper selects the specs that import it through other helpers, saying through which', () => {
+    const s = select([change('modified', 'tests/helpers/data.ts')], { importersOf });
+    assert.deepEqual(s.files, [
+      { file: 'tests/cart.spec.ts', reasons: ['it imports tests/helpers/data.ts (modified) through tests/helpers/cart.ts'] },
+      { file: 'tests/checkout.spec.ts', reasons: ['it imports tests/helpers/data.ts (modified)'] },
+    ]);
+  });
+
+  test('test data a helper imports links the same way', () => {
+    assert.deepEqual(select([change('modified', 'tests/fixtures/products.json')], { importersOf }).files.map((f) => f.file), ['tests/cart.spec.ts', 'tests/checkout.spec.ts']);
+  });
+
+  test("a setup project's file counts as a test file when the map has its tests", () => {
+    assert.deepEqual(selectTests(setupMap, [change('modified', 'tests/helpers/session.ts')], defaults, { importersOf }).files.map((f) => f.file), ['tests/auth.setup.ts']);
+  });
+
+  test('a helper the Playwright config imports runs everything, by the build-config rule', () => {
+    assert.deepEqual(selectTests(setupMap, [change('modified', 'tests/helpers/auth.ts')], defaults, { importersOf }).runAll.map((r) => r.rule), ['build-config']);
+  });
+
+  test('a helper nothing imports runs everything', () => {
+    assert.deepEqual(rules([change('modified', 'tests/helpers/unused.ts')], { importersOf }), ['not-in-map']);
   });
 });
