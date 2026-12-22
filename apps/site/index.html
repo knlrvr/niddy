@@ -31,7 +31,7 @@
         </nav>
         <a class="button button-outline header-cta" href="/docs.html">Quickstart</a>
       </div>
-      <p class="ticker"><span class="dot" aria-hidden="true"></span><span>Prototype · Recording and selection work today</span><span class="ticker-more">· Checked against 44 injected bugs; the audit is next</span></p>
+      <p class="ticker"><span class="dot" aria-hidden="true"></span><span>Prototype · Recording and selection work today</span><span class="ticker-more">· Checked against 44 injected bugs; audit reports are next</span></p>
     </header>
 
     <main id="main" class="frame">
@@ -230,7 +230,8 @@
           <li class="is-done"><p><strong>Test lookup</strong>: <code>npx niddy select</code> lists the tests a branch's changes touched, each with its reasons. Tests tagged <code>@smoke</code> always run, docs add nothing, new files and test helpers link through the files that import them, and dependency, config, global CSS, asset and server changes (including a browser file that server code imports) run the whole suite, naming the rule. Selected tests bring the rest of their serial group, their whole file when it has <code>beforeAll</code>, <code>afterAll</code> or worker-scoped fixtures, and the setup projects they depend on. A map recorded against another build, lockfile, niddy or Playwright version runs everything, naming what changed. Tests selected in Chromium run in Firefox and WebKit too, and a change to code that checks the browser runs those browsers' whole suite. <code>[run-all]</code> in a commit or title, or a <code>niddy: run-all</code> label, runs everything.</p></li>
           <li class="is-done"><p><strong>Selection engine</strong>: <code>npx niddy select --base main --run</code> runs the selected tests with Playwright and exits with its code. If the run shows the map was recorded on another browser or a build that writes source maps differently, the whole suite runs after all.</p></li>
           <li class="is-done"><p><strong>Proof that selection is safe</strong>: 44 bugs injected into the storefront, and for each one the tests that caught it were among those niddy selected. That turned up one real gap, a price formatter that server pages import too, so a file the map knows from the browser now runs everything when server code imports it.</p></li>
-          <li class="is-next"><p><strong>Permanent shadow audit</strong> and the pull request report.</p></li>
+          <li class="is-done"><p><strong>Audit ledger</strong>: after a full run, <code>npx niddy audit</code> adds a line with the selection niddy would have made, the run's result and every failure in a test it would have skipped. Lines are only ever added, each names the hash of the one before, and niddy won't add to a ledger whose earlier lines were changed.</p></li>
+          <li class="is-next"><p><strong>Permanent shadow audit</strong>: misses classified without erasing them, a confidence bound, shadow mode and pull request sampling, and the pull request report.</p></li>
           <li class="is-later"><p><strong>Flake explanations</strong>, once selection is in real use.</p></li>
         </ul>
       </section>
