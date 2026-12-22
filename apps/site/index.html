@@ -231,7 +231,8 @@
           <li class="is-done"><p><strong>Selection engine</strong>: <code>npx niddy select --base main --run</code> runs the selected tests with Playwright and exits with its code. If the run shows the map was recorded on another browser or a build that writes source maps differently, the whole suite runs after all.</p></li>
           <li class="is-done"><p><strong>Proof that selection is safe</strong>: 44 bugs injected into the storefront, and for each one the tests that caught it were among those niddy selected. That turned up one real gap, a price formatter that server pages import too, so a file the map knows from the browser now runs everything when server code imports it.</p></li>
           <li class="is-done"><p><strong>Audit ledger</strong>: after a full run, <code>npx niddy audit</code> adds a line with the selection niddy would have made, the run's result and every failure in a test it would have skipped. Lines are only ever added, each names the hash of the one before, and niddy won't add to a ledger whose earlier lines were changed.</p></li>
-          <li class="is-next"><p><strong>Permanent shadow audit</strong>: misses classified without erasing them, a confidence bound, shadow mode and pull request sampling, and the pull request report.</p></li>
+          <li class="is-done"><p><strong>Misses classified, never erased</strong>: each raw miss is labelled likely flaky, likely regression or unclear from that test's earlier runs on main, by rules written down in <code>src/classify.ts</code>. The labels are kept in a file of their own, and the raw count is always shown beside them.</p></li>
+          <li class="is-next"><p><strong>Permanent shadow audit</strong>: a confidence bound, shadow mode and pull request sampling, and the pull request report.</p></li>
           <li class="is-later"><p><strong>Flake explanations</strong>, once selection is in real use.</p></li>
         </ul>
       </section>

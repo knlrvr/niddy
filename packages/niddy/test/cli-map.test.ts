@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { lineHash } from '../src/audit.ts';
 import { readMap } from '../src/coverage-map.ts';
 
 const cli = fileURLToPath(new URL('../bin/niddy.mjs', import.meta.url));
@@ -312,8 +313,10 @@ test('niddy audit adds a line per audit to the ledger and never changes one alre
     const first = audit();
     assert.equal(first.status, 0, first.stderr);
     assert.match(first.stdout, /2 tests, 1 failed, 0 flaky\. Against HEAD, niddy would have run 1 test\(s\) and 0 whole file\(s\)\./);
-    assert.match(first.stdout, /1 raw miss\(es\), failures in tests niddy would have skipped:\n {2}tests\/cart\.spec\.ts › shows the total: failed/);
-    assert.match(first.stdout, /Added to \.niddy\/audit\/ledger\.jsonl/);
+    assert.match(first.stdout, /1 raw miss\(es\), failures in tests niddy would have skipped:\n {2}tests\/cart\.spec\.ts › shows the total: failed\. Unclear: main has only 0 earlier main runs of this test, fewer than 5\./);
+    assert.match(first.stdout, /Ledger: 1 raw miss across 1 audit \(0 likely flaky, 0 likely regression, 1 unclear\)\./);
+    assert.match(first.stdout, /Added to \.niddy\/audit\/ledger\.jsonl and \.niddy\/audit\/classifications\.jsonl/);
+    const classifications = path.join(repo, '.niddy', 'audit', 'classifications.jsonl');
     const written = fs.readFileSync(ledger, 'utf8');
 
     // A later audit of a pull request, and one where the change reaches the failing test too.
@@ -322,6 +325,8 @@ test('niddy audit adds a line per audit to the ledger and never changes one alre
     const later = audit();
     assert.equal(later.status, 0, later.stderr);
     assert.match(later.stdout, /0 raw misses\./);
+    // The raw count stays, with each miss's label beside it.
+    assert.match(later.stdout, /Ledger: 2 raw misses across 3 audits \(0 likely flaky, 0 likely regression, 2 unclear\)\./);
 
     const text = fs.readFileSync(ledger, 'utf8');
     assert.ok(text.startsWith(written), 'the first line is unchanged');
@@ -335,6 +340,19 @@ test('niddy audit adds a line per audit to the ledger and never changes one alre
       ],
     );
     assert.deepEqual(entries[0].suite, { tests: 2, passed: 1, failed: 1, flaky: 0, skipped: 0 });
+    assert.deepEqual(entries[0].results, { 't-flaky': 'passed', 't-steady': 'failed' });
+    // The labels are in their own file, each naming its ledger line; the ledger's misses are untouched.
+    const labels = fs.readFileSync(classifications, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const ledgerLines = text.trim().split('\n');
+    assert.deepEqual(
+      labels.map((c) => [c.test, c.label, c.evidence.mainRuns]),
+      [
+        ['t-steady', 'unclear', 0],
+        ['t-steady', 'unclear', 1],
+      ],
+    );
+    assert.equal(labels[1].ledgerLine, lineHash(ledgerLines[1]));
+    assert.ok(!ledgerLines.some((l) => l.includes('unclear')));
 
     // Erasing the first audit's miss by hand: the next audit refuses and leaves the file alone.
     const tampered = text.replace('"misses":[{"id":"t-steady"', '"misses":[{"id":"t-other"');
@@ -343,6 +361,13 @@ test('niddy audit adds a line per audit to the ledger and never changes one alre
     assert.equal(refused.status, 1);
     assert.match(refused.stderr, /won't add to a ledger that was changed\. .*line 2, doesn't follow line 1: line 1 was changed/);
     assert.equal(fs.readFileSync(ledger, 'utf8'), tampered);
+
+    // An edited label stops the next audit the same way, before the ledger gets a line.
+    fs.writeFileSync(ledger, text);
+    const labelsText = fs.readFileSync(classifications, 'utf8');
+    fs.writeFileSync(classifications, labelsText.replace('"label":"unclear"', '"label":"likely flaky"'));
+    assert.equal(audit().status, 1);
+    assert.equal(fs.readFileSync(ledger, 'utf8'), text);
 
     assert.match(spawnSync(process.execPath, [cli, 'audit', '--base', 'HEAD', '--run', 'full', '--pr', 'x'], { cwd: repo, encoding: 'utf8', env: quietEnv }).stderr, /--pr takes a pull request number/);
   } finally {
