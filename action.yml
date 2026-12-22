@@ -1,0 +1,70 @@
+name: niddy
+description: Run only the Playwright tests a pull request can affect, and audit that selection against full runs.
+author: knlrvr
+branding:
+  icon: check-circle
+  color: blue
+
+# One step of a workflow; see the README's "GitHub Action" section for the whole workflow.
+# The job needs Node 22.18 or later (actions/setup-node), the code checked out with
+# fetch-depth: 0, and "permissions: contents: write" to save to the data branch.
+inputs:
+  command:
+    description: "record (after a full run on main: save the map), select (on a pull request: pick, run and report), or audit (after a full run on main: add it to the ledger)."
+    required: true
+  working-directory:
+    description: The Playwright project's folder, where playwright.config and niddy.config are.
+    default: .
+  base:
+    description: "The branch to select against. Default: the pull request's base branch, or the commit before on a push."
+    default: ''
+  data-branch:
+    description: The branch that keeps main's maps and the audit ledger. It holds no code; niddy creates it on the first save.
+    default: niddy-data
+  keep-maps:
+    description: How many of main's newest maps record keeps on the data branch. The ledger is never pruned.
+    default: '200'
+  run:
+    description: "The run whose records record and audit read. Default: the newest."
+    default: ''
+  playwright-args:
+    description: Extra arguments for Playwright when select runs the tests, such as --workers=2.
+    default: ''
+  comment:
+    description: "true to post the report as a pull request comment (needs permissions: pull-requests: write) as well as the job summary."
+    default: 'false'
+  github-token:
+    description: The token for the pull request comment.
+    default: ${{ github.token }}
+
+outputs:
+  report-markdown:
+    description: The Markdown report select wrote.
+    value: ${{ steps.niddy.outputs.report-markdown }}
+  report-html:
+    description: The HTML report select wrote.
+    value: ${{ steps.niddy.outputs.report-html }}
+
+runs:
+  using: composite
+  steps:
+    - id: niddy
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/packages/niddy/bin/niddy-action.mjs"
+      env:
+        NIDDY_ACTION_COMMAND: ${{ inputs.command }}
+        NIDDY_ACTION_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        NIDDY_ACTION_BASE: ${{ inputs.base }}
+        NIDDY_ACTION_DATA_BRANCH: ${{ inputs.data-branch }}
+        NIDDY_ACTION_KEEP_MAPS: ${{ inputs.keep-maps }}
+        NIDDY_ACTION_RUN: ${{ inputs.run }}
+        NIDDY_ACTION_PLAYWRIGHT_ARGS: ${{ inputs.playwright-args }}
+        NIDDY_ACTION_COMMENT: ${{ inputs.comment }}
+        NIDDY_ACTION_GITHUB_TOKEN: ${{ inputs.github-token }}
+
+    - if: always() && inputs.command == 'select' && steps.niddy.outputs.report-html != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: niddy-report
+        path: ${{ steps.niddy.outputs.report-html }}
+        if-no-files-found: ignore
