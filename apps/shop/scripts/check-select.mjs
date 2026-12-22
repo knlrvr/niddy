@@ -33,23 +33,12 @@
 //
 //   node scripts/check-select.mjs
 
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const top = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: root, encoding: 'utf8' }).trim();
-const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-const niddy = path.join(top, 'packages', 'niddy', 'bin', 'niddy.mjs');
-const project = path.relative(top, root);
+import { readRecords, root, withPullRequests } from './pull-requests.mjs';
 
 // The run's records, read directly.
-const runDir = path.join(root, '.niddy', 'runs', 'snapshot');
-const records = fs
-  .readdirSync(runDir)
-  .filter((f) => f.endsWith('.json'))
-  .map((f) => JSON.parse(fs.readFileSync(path.join(runDir, f), 'utf8')));
+const records = readRecords();
 const titleOf = new Map(records.map((r) => [r.test.id, r.test.titlePath.join(' › ')]));
 const ids = (pick) => new Set(records.filter(pick).map((r) => r.test.id));
 const smoke = ids((r) => r.test.tags?.includes('@smoke'));
@@ -93,21 +82,8 @@ function expectRun(name, s, expected) {
   return got.size;
 }
 
-// This check runs inside pull requests in CI: their title and labels mustn't reach select.
-const quietEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'GITHUB_EVENT_PATH' && !k.startsWith('NIDDY_PR_')));
-
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-shop-select-'));
-const results = {};
-try {
-  const clone = path.join(tmp, 'repo');
-  execFileSync('git', ['clone', '-q', '--shared', '--no-checkout', top, clone]);
-  execFileSync('git', ['-C', clone, 'checkout', '-q', head]);
-  const app = path.join(clone, project);
-  execFileSync(process.execPath, [niddy, 'record', '--commit', head, '--out', path.join(app, '.niddy', 'maps', `${head}.json.gz`)], { cwd: root });
-  // The clone has no node_modules; Playwright and niddy resolve from this repo's.
-  // A symlink isn't a directory to git, so `node_modules/` in .gitignore misses it.
-  fs.symlinkSync(path.join(top, 'node_modules'), path.join(clone, 'node_modules'), 'dir');
-  fs.appendFileSync(path.join(clone, '.git', 'info', 'exclude'), `/node_modules\n/${project}/playwright.browsers.config.ts\n`);
+const results = withPullRequests(({ app, pullRequest }) => {
+  const results = {};
   // The storefront's config with Firefox and WebKit projects, which depend on setup as chromium does.
   fs.writeFileSync(
     path.join(app, 'playwright.browsers.config.ts'),
@@ -123,14 +99,6 @@ export default {
 };
 `,
   );
-
-  /** Starts from HEAD, applies `edit`, and selects. */
-  const pullRequest = (edit, args = [], env = {}) => {
-    execFileSync('git', ['-C', clone, 'checkout', '-q', '--', '.']);
-    execFileSync('git', ['-C', clone, 'clean', '-qfd', '--', project]);
-    edit(app);
-    return JSON.parse(execFileSync(process.execPath, [niddy, 'select', '--base', head, '--json', ...args], { cwd: app, encoding: 'utf8', env: { ...quietEnv, ...env } }));
-  };
   const totals = 'src/lib/totals.ts';
   const before = fs.readFileSync(path.join(app, totals), 'utf8');
   if (!before.includes('subtotal >= 100')) throw new Error(`${totals} no longer has the line this check edits.`);
@@ -153,9 +121,8 @@ export default {
   );
   results.label = pullRequest((a) => fs.appendFileSync(path.join(a, 'README.md'), '\nA line of docs.\n'), [], { NIDDY_PR_LABELS: '["docs", "niddy: run-all"]' });
   results.buildConfig = pullRequest((a) => fs.appendFileSync(path.join(a, 'next.config.ts'), '\n// A build change.\n'));
-} finally {
-  fs.rmSync(tmp, { recursive: true, force: true });
-}
+  return results;
+}, ['playwright.browsers.config.ts']);
 
 // 1. The cart total.
 const expectedTotals = expectedRun(union(touching('src/lib/totals.ts'), smoke));
