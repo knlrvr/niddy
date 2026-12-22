@@ -1,29 +1,44 @@
 import { test, expect } from 'niddy/playwright';
+// The swatch's numbers are the storefront's real ones (the storefront suite checks them); these
+// tests check the page shows them.
+import { CHANGES, SPECS, TOTAL } from '../src/swatch/data.ts';
+
+const change = (file: string) => CHANGES.find((c) => c.file === file)!;
+const count = (file: string) => {
+  const selected = change(file).selected;
+  return selected === 'all' ? TOTAL : selected.length;
+};
 
 test.describe('landing page', () => {
-  test('shows the headline and a 96-stitch swatch', { tag: '@smoke' }, async ({ page }) => {
+  test('shows the headline and a stitch for each of the storefront tests', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Run the tests your change touched.');
-    await expect(page.locator('.swatch .stitch')).toHaveCount(96);
+    await expect(page.locator('.swatch .stitch')).toHaveCount(TOTAL);
+    await expect(page.locator('#swatch-size')).toHaveText(`${SPECS.length} spec files, ${TOTAL} tests`);
   });
 
-  test('picking a changed file selects the tests that ran it', async ({ page }) => {
+  test('picking a changed file selects the tests niddy picked for it', async ({ page }) => {
     await page.goto('/');
-    const count = page.getByTestId('selected-count');
-    await expect(count).toHaveText('18'); // cart/total.ts: 14 tests plus 4 smoke tests
-    await page.getByLabel('src/checkout/tax.ts').check();
-    await expect(count).toHaveText('13');
-    await expect(page.locator('.stitch.is-selected')).toHaveCount(13);
+    const selected = page.getByTestId('selected-count');
+    await expect(selected).toHaveText(String(count('src/lib/totals.ts')));
+    await page.getByLabel('src/components/size-guide-button.tsx').check();
+    await expect(selected).toHaveText(String(count('src/components/size-guide-button.tsx')));
+    await expect(page.locator('.stitch.is-selected')).toHaveCount(count('src/components/size-guide-button.tsx'));
+    await expect(page.locator('.swatch-why')).toHaveText(change('src/components/size-guide-button.tsx').explanation);
+    // The stitches lit are the ones the data names, by their titles.
+    const titles = SPECS.flatMap((s) => s.tests.map((t) => `${s.file} › ${t}`));
+    const lit = await page.locator('.stitch.is-selected title').allTextContents();
+    expect(lit.sort()).toEqual((change('src/components/size-guide-button.tsx').selected as number[]).map((i) => titles[i]).sort());
   });
 
-  test('a lockfile change runs everything; a README change runs only smoke tests', async ({ page }) => {
+  test('a lockfile change runs everything; a README change runs only the smoke test and its setup', async ({ page }) => {
     await page.goto('/');
-    const count = page.getByTestId('selected-count');
+    const selected = page.getByTestId('selected-count');
     await page.getByLabel('package-lock.json').check();
-    await expect(count).toHaveText('96');
+    await expect(selected).toHaveText(String(TOTAL));
     await expect(page.locator('.swatch-why')).toContainText('Everything runs');
     await page.getByLabel('README.md').check();
-    await expect(count).toHaveText('4');
+    await expect(selected).toHaveText('2');
   });
 
   test('copies the clone command', async ({ page, context }) => {

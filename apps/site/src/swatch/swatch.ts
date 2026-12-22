@@ -1,6 +1,7 @@
-// The hero swatch: each knit stitch is a test. Pick a changed file and the stitches for the tests
-// niddy would run turn rust orange, like one colored row worked into a sweater.
-import { CHANGES, COLUMNS, SPECS, TOTAL, selectionFor, type Change } from './data';
+// The hero swatch: each knit stitch is a test of the storefront's real suite, one row per spec
+// file. Pick a changed file and the stitches for the tests niddy selected turn rust orange, like
+// one colored row worked into a sweater. The data comes from niddy's map (see data.ts).
+import { CHANGES, SPECS, SUITE, TOTAL, type Change } from './data';
 import { stitch, svgEl as el } from '../shared/stitch';
 
 const CELL_W = 26;
@@ -8,11 +9,28 @@ const ROW_H = 19;
 const TOP = 6;
 /** Below this width the labels drop ".spec.ts" and the label column narrows, so they stay legible. */
 const COMPACT_BELOW = 560;
+const COLUMNS = Math.max(...SPECS.map((s) => s.tests.length));
+/** Where each spec file's first stitch falls in the suite. */
+const FIRST = SPECS.map((_, r) => SPECS.slice(0, r).reduce((n, s) => n + s.tests.length, 0));
 
+function selectionFor(change: Change): Set<number> {
+  return new Set(change.selected === 'all' ? Array.from({ length: TOTAL }, (_, i) => i) : change.selected);
+}
+
+/** The gap between the two halves of the wide layout. */
+const GAP = 24;
+
+/**
+ * Wide, the spec files are laid out in two halves side by side, so the swatch keeps a knitted
+ * panel's proportions; compact, in one column.
+ */
 function drawSwatch(compact: boolean) {
-  const labelW = compact ? 82 : 132;
-  const width = labelW + COLUMNS * CELL_W;
-  const height = TOP + SPECS.length * ROW_H + 10;
+  const labelW = compact ? 106 : 150;
+  const halves = compact ? 1 : 2;
+  const rows = Math.ceil(SPECS.length / halves);
+  const halfW = labelW + COLUMNS * CELL_W;
+  const width = halves * halfW + (halves - 1) * GAP;
+  const height = TOP + rows * ROW_H + 10;
   const svg = el('svg', {
     viewBox: `0 0 ${width} ${height}`,
     class: compact ? 'swatch is-compact' : 'swatch',
@@ -20,21 +38,23 @@ function drawSwatch(compact: boolean) {
     'aria-labelledby': 'swatch-summary',
   });
   const stitches: SVGGElement[] = [];
-  SPECS.forEach((spec, r) => {
-    const label = el('text', { x: labelW - 12, y: TOP + r * ROW_H + 14, class: 'swatch-label', 'text-anchor': 'end' });
-    label.textContent = compact ? spec.replace('.spec.ts', '') : spec;
+  SPECS.forEach((spec, i) => {
+    const r = i % rows;
+    const x = Math.floor(i / rows) * (halfW + GAP);
+    const label = el('text', { x: x + labelW - 12, y: TOP + r * ROW_H + 14, class: 'swatch-label', 'text-anchor': 'end' });
+    label.textContent = compact ? spec.file.replace(/\.(spec|setup)\.ts$/, '') : spec.file;
     svg.append(label);
-    for (let c = 0; c < COLUMNS; c++) {
-      const s = stitch(labelW + c * CELL_W, TOP + r * ROW_H);
+    spec.tests.forEach((test, c) => {
+      const s = stitch(x + labelW + c * CELL_W, TOP + r * ROW_H);
       const title = el('title', {});
-      title.textContent = `${spec}, test ${c + 1}`;
+      title.textContent = `${spec.file} › ${test}`;
       s.prepend(title);
-      s.dataset.test = String(r * COLUMNS + c);
+      s.dataset.test = String(FIRST[i] + c);
       // Distance from the top-left stitch, so a change ripples across the swatch.
       s.style.setProperty('--i', String(r + c));
       stitches.push(s);
       svg.append(s);
-    }
+    });
   });
   return { svg, stitches };
 }
@@ -66,7 +86,7 @@ export function mountSwatch(root: HTMLElement): void {
   summary.className = 'swatch-summary';
   summary.id = 'swatch-summary';
 
-  summary.innerHTML = `<p class="swatch-count"><strong data-testid="selected-count">0</strong><span>of ${TOTAL} tests run</span></p><p class="swatch-why"></p>`;
+  summary.innerHTML = `<p class="swatch-count"><strong data-testid="selected-count">0</strong><span>of ${TOTAL} tests in ${SUITE} run</span></p><p class="swatch-why"></p>`;
   const count = summary.querySelector<HTMLElement>('[data-testid="selected-count"]')!;
   const why = summary.querySelector<HTMLElement>('.swatch-why')!;
   let frame = 0;
@@ -111,6 +131,8 @@ export function mountSwatch(root: HTMLElement): void {
   });
 
   root.replaceChildren(svg, summary, picker);
+  const size = document.getElementById('swatch-size');
+  if (size) size.textContent = `${SPECS.length} spec files, ${TOTAL} tests`;
   render(CHANGES[0], true);
 
   // Redraw in the other layout when the swatch crosses the compact width, keeping the selection.
