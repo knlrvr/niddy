@@ -1,6 +1,7 @@
 import { test, expect } from 'niddy/playwright';
 
-test('home page shows the featured products', async ({ page }) => {
+// The always-run set: niddy selects @smoke tests in every pull request.
+test('home page shows the featured products', { tag: '@smoke' }, async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#featured li')).toHaveCount(2);
   await expect(page.locator('#cart-count')).toHaveText('(0)');

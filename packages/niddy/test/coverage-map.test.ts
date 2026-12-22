@@ -18,8 +18,8 @@ const tmp = () => {
 
 function rec(id: string, retry: number, status: string, touched: string[], extra: Partial<RunRecord> = {}): RunRecord {
   return {
-    schema: 4,
-    test: { id, file: 'tests/cart.spec.ts', titlePath: [id], project: 'chromium' },
+    schema: 5,
+    test: { id, file: 'tests/cart.spec.ts', titlePath: [id], project: 'chromium', tags: ['@cart'] },
     attempt: { retry, status, durationMs: 100 + retry },
     incomplete: false,
     touched,
@@ -53,6 +53,7 @@ describe('buildMap', () => {
       file: 'tests/cart.spec.ts',
       titlePath: ['flaky'],
       project: 'chromium',
+      tags: ['@cart'],
       touched: ['src/cart.ts', 'src/price.ts'],
       incomplete: true,
       status: 'passed',

@@ -9,8 +9,8 @@ import type { TestInfo } from '@playwright/test';
 
 /** Version of the record format written to .niddy/runs/<run>/*.json. */
 // 3 added `env`: the Playwright and browser versions. 4 added `sourceMaps`: how the maps that
-// named project files were written.
-export const RECORD_SCHEMA = 4;
+// named project files were written. 5 added `test.tags`.
+export const RECORD_SCHEMA = 5;
 
 export type TestIdentity = {
   /** Playwright's test ID: stable across runs for the same file, title path and project. */
@@ -19,6 +19,8 @@ export type TestIdentity = {
   title: string;
   titlePath: string[];
   project: string;
+  /** Playwright's tags: from `{ tag }` and from @words in the titles, such as @smoke. */
+  tags: string[];
 };
 
 export type Attempt = {
@@ -38,7 +40,7 @@ export type Attempt = {
 
 type AttemptSource = Pick<
   TestInfo,
-  'testId' | 'file' | 'title' | 'titlePath' | 'project' | 'retry' | 'repeatEachIndex' | 'status' | 'duration' | 'workerIndex' | 'parallelIndex' | 'config'
+  'testId' | 'file' | 'title' | 'titlePath' | 'tags' | 'project' | 'retry' | 'repeatEachIndex' | 'status' | 'duration' | 'workerIndex' | 'parallelIndex' | 'config'
 >;
 
 export function describeTest(info: AttemptSource, root: string): TestIdentity {
@@ -49,6 +51,7 @@ export function describeTest(info: AttemptSource, root: string): TestIdentity {
     // titlePath starts with the file; the file is already in `file`.
     titlePath: info.titlePath.slice(1),
     project: info.project.name,
+    tags: [...info.tags].sort(),
   };
 }
 

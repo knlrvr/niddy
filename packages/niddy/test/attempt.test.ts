@@ -12,6 +12,7 @@ function info(overrides: Record<string, unknown> = {}) {
     file: path.join(root, 'tests', 'cart.spec.ts'),
     title: 'adds a reel',
     titlePath: ['tests/cart.spec.ts', 'cart', 'adds a reel'],
+    tags: ['@smoke', '@cart'],
     project: { name: 'chromium' },
     retry: 0,
     repeatEachIndex: 0,
@@ -25,13 +26,14 @@ function info(overrides: Record<string, unknown> = {}) {
 }
 
 describe('describeTest', () => {
-  test('keeps the test ID, a repo-relative file, and the title path without the file', () => {
+  test('keeps the test ID, a repo-relative file, the title path without the file, and the tags', () => {
     assert.deepEqual(describeTest(info(), root), {
       id: 'a1b2c3d4e5f6a7b8c9d0-e1f2a3b4c5d6e7f8a9b0',
       file: 'tests/cart.spec.ts',
       title: 'adds a reel',
       titlePath: ['cart', 'adds a reel'],
       project: 'chromium',
+      tags: ['@cart', '@smoke'],
     });
   });
 });

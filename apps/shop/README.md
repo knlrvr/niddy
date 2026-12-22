@@ -26,7 +26,7 @@ npm test -w apps/shop             # build, run the suite, check every recording 
 
 `scripts/check.mjs` fails unless every attempt in Playwright's report has a complete recording with at least one source file, and every test in `tests/expected.json` ran exactly the files listed there. The expected answers cover browser code only: server components and `src/lib/catalog.ts` never reach the browser.
 
-`scripts/check-select.mjs` then makes a pull request in a throwaway clone at HEAD: it saves the run's map as HEAD's, changes the free-shipping threshold in `src/lib/totals.ts`, and runs `niddy select --base HEAD`. It fails unless the selection is exactly the tests whose records touched that file, including every test `tests/expected.json` says must touch it.
+`scripts/check-select.mjs` then makes two pull requests in a throwaway clone at HEAD, after saving the run's map as HEAD's, and runs `niddy select --base HEAD` on each. Changing the free-shipping threshold in `src/lib/totals.ts` must select exactly the tests whose records touched that file, including every test `tests/expected.json` says must touch it, plus the home page test, tagged `@smoke` so it always runs. Editing only this README must select the `@smoke` test and nothing else.
 
 ## Overhead
 

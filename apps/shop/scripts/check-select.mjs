@@ -1,9 +1,11 @@
-// Checks `niddy select` on the storefront: a pull request that changes the cart total
-// (src/lib/totals.ts) must select exactly the tests whose records touched that file, and every
-// test that tests/expected.json says by hand must touch it.
+// Checks `niddy select` on the storefront with two pull requests:
+//   - one that changes the cart total (src/lib/totals.ts) must select exactly the tests whose
+//     records touched that file, every test tests/expected.json says by hand must touch it, and
+//     the @smoke tests, which always run;
+//   - one that only edits the README must select the @smoke tests and nothing else.
 //
-// Run after the suite. The pull request is made in a throwaway clone of this repo at HEAD, so the
-// working tree here is never touched: the run's map is saved there as HEAD's, the cart total is
+// Run after the suite. The pull requests are made in a throwaway clone of this repo at HEAD, so
+// the working tree here is never touched: the run's map is saved there as HEAD's, the files are
 // edited, and `niddy select --base HEAD` runs from the clone's storefront.
 //
 //   node scripts/check-select.mjs
@@ -26,7 +28,8 @@ const records = fs
   .readdirSync(runDir)
   .filter((f) => f.endsWith('.json'))
   .map((f) => JSON.parse(fs.readFileSync(path.join(runDir, f), 'utf8')));
-const fromRecords = [...new Set(records.filter((r) => r.touched.includes(changed) || r.incomplete).map((r) => r.test.id))].sort();
+const smoke = [...new Set(records.filter((r) => r.test.tags?.includes('@smoke')).map((r) => r.test.id))].sort();
+const fromRecords = [...new Set(records.filter((r) => r.touched.includes(changed) || r.incomplete).map((r) => r.test.id).concat(smoke))].sort();
 const titleOf = new Map(records.map((r) => [r.test.id, r.test.title]));
 const expected = JSON.parse(fs.readFileSync(path.join(root, 'tests', 'expected.json'), 'utf8'));
 const byHand = Object.entries(expected)
@@ -35,6 +38,7 @@ const byHand = Object.entries(expected)
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-shop-select-'));
 let selection;
+let docsOnly;
 try {
   const clone = path.join(tmp, 'repo');
   execFileSync('git', ['clone', '-q', '--shared', '--no-checkout', top, clone]);
@@ -48,7 +52,13 @@ try {
   if (!before.includes('subtotal >= 100')) throw new Error(`${changed} no longer has the line this check edits.`);
   fs.writeFileSync(file, before.replace('subtotal >= 100', 'subtotal >= 120'));
 
-  selection = JSON.parse(execFileSync(process.execPath, [niddy, 'select', '--base', head, '--json'], { cwd: app, encoding: 'utf8' }));
+  const select = () => JSON.parse(execFileSync(process.execPath, [niddy, 'select', '--base', head, '--json'], { cwd: app, encoding: 'utf8' }));
+  selection = select();
+
+  // The second pull request only touches the README.
+  fs.writeFileSync(file, before);
+  fs.appendFileSync(path.join(app, 'README.md'), '\nA line of docs.\n');
+  docsOnly = select();
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
@@ -66,10 +76,19 @@ const selectedTitles = new Set(selection.tests.map((t) => t.titlePath.at(-1)));
 const missedByHand = byHand.filter((title) => !selectedTitles.has(title));
 if (missedByHand.length) problems.push(`it missed tests that touch ${changed} by hand: ${missedByHand.join('; ')}`);
 
+if (smoke.length === 0) problems.push('no record has the @smoke tag');
+
+const docsSelected = docsOnly.tests.map((t) => t.id).sort();
+if (docsOnly.runAll.length || docsOnly.files.length || JSON.stringify(docsSelected) !== JSON.stringify(smoke)) {
+  problems.push(`a README-only change should select just the @smoke tests, but selected ${docsSelected.length} tests${docsOnly.runAll.length ? ` and ran everything: ${docsOnly.runAll.join('; ')}` : ''}`);
+}
+if (JSON.stringify(docsOnly.ignored) !== JSON.stringify([{ file: 'README.md', reason: 'docs' }])) problems.push(`a README-only change ignored ${JSON.stringify(docsOnly.ignored)}`);
+
 if (problems.length || selected.length === 0) {
   console.error(`niddy select on a change to ${changed} is wrong: ${problems.join('. ') || 'it selected nothing'}.`);
   process.exit(1);
 }
 console.log(
-  `Changing the cart total (${changed}) selects ${selected.length} of ${selection.total} tests: exactly the ones the records link to it, including all ${byHand.length} listed by hand.`,
+  `Changing the cart total (${changed}) selects ${selected.length} of ${selection.total} tests: exactly the ones the records link to it, including all ${byHand.length} listed by hand, plus ${smoke.length} @smoke test(s).`,
 );
+console.log(`Changing only the README selects the ${smoke.length} @smoke test(s) and nothing else.`);

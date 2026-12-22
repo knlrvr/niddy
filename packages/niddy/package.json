@@ -6,7 +6,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    "./playwright": "./src/playwright.ts"
+    "./playwright": "./src/playwright.ts",
+    "./config": "./src/config.ts"
   },
   "bin": {
     "niddy": "./bin/niddy.mjs"
