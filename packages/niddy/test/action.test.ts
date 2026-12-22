@@ -285,4 +285,21 @@ describe('the action, end to end', () => {
     // A bad command says what it takes.
     assert.match(act('deploy').stdout, /::error::niddy: the command input must be record, select or audit, not "deploy"\./);
   });
+
+  test("runs the project's installed niddy, from the bin its package.json names", () => {
+    const { clone } = origin();
+    const repo = clone();
+    // An install shaped like the published package: no bin/ folder, the CLI under dist/. This
+    // stand-in only says it ran.
+    const installed = path.join(repo, 'node_modules', 'niddy');
+    fs.mkdirSync(path.join(installed, 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(installed, 'package.json'), JSON.stringify({ name: 'niddy', type: 'module', bin: { niddy: './dist/cli.mjs' }, exports: { './package.json': './package.json' } }));
+    fs.writeFileSync(path.join(installed, 'dist', 'cli.mjs'), "console.log(`installed niddy ran: ${process.argv.slice(2).join(' ')}`);\nprocess.exit(1);\n");
+    fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules\n');
+    run(repo, 'add', '.');
+    run(repo, 'commit', '-qm', 'a project');
+    const recorded = spawnSync(process.execPath, [action], { cwd: repo, encoding: 'utf8', env: { ...quiet, NIDDY_ACTION_COMMAND: 'record' } });
+    assert.match(recorded.stdout, /installed niddy ran: record/);
+    assert.match(recorded.stdout, /::error::niddy: niddy record failed/);
+  });
 });

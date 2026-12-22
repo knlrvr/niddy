@@ -45,11 +45,22 @@ export function listProject(cwd: string, config?: string): DoctorListing {
   return listing;
 }
 
-const sameFile = (a: string, b: string) => {
-  // The setup's extension follows niddy's own (.ts in the repo, .js once built).
+/**
+ * Whether a globalSetup entry is niddy's: this copy's, or another copy of the niddy package's,
+ * source or built. A project can load the built package while the doctor runs from source, as in
+ * niddy's own repository, so the path alone can't decide.
+ */
+export function isNiddyGlobalSetup(file: string): boolean {
   const strip = (p: string) => path.resolve(p).replace(/\.(ts|js|mjs|cjs)$/, '');
-  return strip(a) === strip(b);
-};
+  if (strip(file) === strip(globalSetupPath)) return true;
+  if (!/^global-setup\.(ts|js)$/.test(path.basename(file))) return false;
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(path.dirname(path.resolve(file)), '..', 'package.json'), 'utf8')) as { name?: string };
+    return pkg.name === 'niddy';
+  } catch {
+    return false;
+  }
+}
 
 const keepsRenderDocumentOff = (args: string[]) =>
   args.some((a) => a.startsWith('--disable-features=') && a.slice('--disable-features='.length).split(',').includes('RenderDocument'));
@@ -115,7 +126,7 @@ export function diagnose(listing: DoctorListing, cwd: string, run: string): Diag
   }
 
   // Global setup.
-  if (listing.globalSetup.some((g) => sameFile(g, globalSetupPath))) {
+  if (listing.globalSetup.some(isNiddyGlobalSetup)) {
     setup.push({ level: 'ok', text: 'globalSetup includes niddyGlobalSetup' });
   } else {
     setup.push({

@@ -1,21 +1,44 @@
 {
   "name": "niddy",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "Records which source files each Playwright test runs, picks the tests a change can affect, and audits that selection.",
+  "keywords": [
+    "playwright",
+    "test-selection",
+    "test-impact-analysis",
+    "coverage",
+    "e2e",
+    "ci",
+    "flaky-tests"
+  ],
+  "homepage": "https://github.com/knlrvr/niddy#readme",
+  "bugs": {
+    "url": "https://github.com/knlrvr/niddy/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/knlrvr/niddy.git",
+    "directory": "packages/niddy"
+  },
   "license": "MIT",
+  "author": "knlrvr",
   "type": "module",
   "exports": {
-    "./playwright": "./src/playwright.ts",
-    "./config": "./src/config.ts",
+    "./playwright": {
+      "types": "./dist/playwright.d.ts",
+      "default": "./dist/playwright.js"
+    },
+    "./config": {
+      "types": "./dist/config.d.ts",
+      "default": "./dist/config.js"
+    },
     "./package.json": "./package.json"
   },
   "bin": {
-    "niddy": "./bin/niddy.mjs"
+    "niddy": "./dist/cli.mjs"
   },
   "files": [
-    "src",
-    "bin"
+    "dist"
   ],
   "dependencies": {
     "source-map-js": "^1.2.1"
@@ -24,6 +47,8 @@
     "@playwright/test": ">=1.49.0"
   },
   "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepare": "node scripts/build.mjs",
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p . --noEmit"
   },

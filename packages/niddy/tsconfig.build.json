@@ -1,0 +1,16 @@
+{
+  // The published package: src compiled to dist/, with type declarations. Relative imports name
+  // their .ts file, and rewriteRelativeImportExtensions turns them into .js. dist/ sits one folder
+  // below the package, as src/ does, so paths like ../package.json still resolve. src/action is
+  // the GitHub Action's, which runs from a checkout of this repository, so it isn't published.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist",
+    "declaration": true,
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": ["src"],
+  "exclude": ["src/action"]
+}

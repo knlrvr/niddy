@@ -9,13 +9,14 @@
     "apps/*"
   ],
   "scripts": {
-    "demo": "npm run demo -w apps/site",
-    "test": "npm test -w apps/site",
-    "lab": "npm test -w apps/coverage-lab",
-    "shop": "npm test -w apps/shop",
+    "demo": "npm run build && npm run demo -w apps/site",
+    "test": "npm run build && npm test -w apps/site",
+    "lab": "npm run build && npm test -w apps/coverage-lab",
+    "shop": "npm run build && npm test -w apps/shop",
     "unit": "npm test -w packages/niddy",
     "typecheck": "npm run typecheck -w packages/niddy",
-    "budget": "node scripts/budget.mjs"
+    "budget": "npm run build && node scripts/budget.mjs",
+    "build": "npm run build -w packages/niddy"
   },
   "engines": {
     "node": ">=22.18"
