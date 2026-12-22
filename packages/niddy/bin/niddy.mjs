@@ -203,6 +203,9 @@ async function select() {
     console.error(`niddy select: ${e.message}`);
     process.exit(1);
   }
+  // Files the map doesn't know are linked through their importers, from a scan of the project.
+  const { scanImports } = await import('../src/imports.ts');
+  const imports = scanImports(process.cwd());
   // The rules that look inside a changed file read it from the working tree.
   const readChanged = (file) => {
     try {
@@ -214,7 +217,7 @@ async function select() {
   // Files changed between an older map and the merge base count as changed, then the branch's own.
   const changes = [...(found.found ? found.changedSinceMap : []), ...changedFiles(found.mergeBase)];
   const selection = found.found
-    ? selectTests(found.map, changes, config, { read: readChanged })
+    ? selectTests(found.map, changes, config, { read: readChanged, importersOf: (file) => imports.importersOf(file) })
     : { runAll: [{ rule: 'no-map', reason: `${found.reason} Record one on ${base} with niddy record.` }], tests: [], files: [], ignored: [], total: 0 };
   for (const note of found.skipped) console.error(`niddy select: skipped a map it couldn't read: ${note}`);
 

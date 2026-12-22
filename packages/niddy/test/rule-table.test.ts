@@ -1,6 +1,5 @@
-// One test per row of the design doc's selection table, through selectTests. Rows whose own rule
-// comes later (test helpers in 3.6, new files and CSS modules in 3.5) are pinned to what happens
-// until then: the whole suite runs, with the reason.
+// One test per row of the design doc's selection table, through selectTests. The test helper
+// row's own rule comes in 3.6; until then a helper runs the whole suite, with the reason.
 //
 //   | Change                                              | What runs                                 |
 //   | --------------------------------------------------- | ----------------------------------------- |
@@ -58,12 +57,18 @@ describe("the design doc's selection table", () => {
     assert.deepEqual(select([change('deleted', 'src/components/checkout.tsx')]).tests.map((t) => t.id), ['pays']);
   });
 
-  test('a new file not in the map runs everything until the import scan (3.5)', () => {
-    assert.deepEqual(rules([change('added', 'src/lib/coupon.ts')]), ['not-in-map']);
+  test("a new file not in the map runs its importers' tests, and everything if nothing imports it", () => {
+    const importersOf = (p: string) => (p === 'src/lib/coupon.ts' ? ['src/components/checkout.tsx'] : []);
+    const s = select([change('added', 'src/lib/coupon.ts')], { importersOf });
+    assert.deepEqual(s.runAll, []);
+    assert.deepEqual(s.tests.map((t) => t.id), ['pays']);
+    assert.deepEqual(s.tests[0].reasons, ['touched src/components/checkout.tsx, which imports src/lib/coupon.ts (added)']);
+    assert.deepEqual(rules([change('added', 'src/lib/orphan.ts')], { importersOf }), ['not-in-map']);
   });
 
-  test('a CSS module runs everything until it is linked through its importer (3.5), and is not global CSS', () => {
-    assert.deepEqual(rules([change('modified', 'src/components/cart.module.css')]), ['not-in-map']);
+  test('a CSS module runs the tests that touched the component importing it, and is not global CSS', () => {
+    const importersOf = (p: string) => (p === 'src/components/cart.module.css' ? ['src/components/cart.tsx'] : []);
+    assert.deepEqual(select([change('modified', 'src/components/cart.module.css')], { importersOf }).tests.map((t) => t.id), ['adds']);
   });
 
   describe('global CSS, public assets, dependencies, the lockfile, and build, env or framework config run everything', () => {
@@ -157,5 +162,56 @@ describe('safety rules beyond the table', () => {
       'global-css',
       'not-in-map',
     ]);
+  });
+});
+
+describe('linking a file the map does not know through its importers', () => {
+  // src/lib/types.ts (type-only) <- src/lib/format.ts (not in map) <- src/lib/money.ts (in map)
+  const graph: Record<string, string[]> = {
+    'src/lib/types.ts': ['src/lib/format.ts'],
+    'src/lib/format.ts': ['src/lib/money.ts'],
+    'src/lib/shared.ts': ['src/components/cart.tsx', 'src/app/account/page.tsx'],
+    'src/lib/dead-end.ts': ['src/lib/unused.ts'],
+    'src/lib/fixtures.ts': ['tests/cart.spec.ts', 'src/components/cart.tsx'],
+    'src/lib/cycle-a.ts': ['src/lib/cycle-b.ts'],
+    'src/lib/cycle-b.ts': ['src/lib/cycle-a.ts', 'src/components/checkout.tsx'],
+  };
+  const importersOf = (p: string) => graph[p] ?? [];
+
+  test('a type-only file links through a chain of importers the map does not know, and says which', () => {
+    const s = select([change('modified', 'src/lib/types.ts')], { importersOf });
+    assert.deepEqual(s.tests.map((t) => t.id), ['adds', 'pays']);
+    assert.deepEqual(s.tests[0].reasons, ['touched src/lib/money.ts, which imports src/lib/types.ts (modified) through src/lib/format.ts']);
+  });
+
+  test('every chain must reach the map: one ending at a server component runs everything by its rule', () => {
+    const s = select([change('modified', 'src/lib/shared.ts')], { importersOf });
+    assert.deepEqual(s.runAll.map((r) => r.rule), ['server-code']);
+    assert.match(s.runAll[0].reason, /^src\/lib\/shared\.ts \(modified\) is imported by src\/app\/account\/page\.tsx: an app router file/);
+  });
+
+  test('a chain ending at a file no test ran runs everything, naming it', () => {
+    assert.deepEqual(select([change('added', 'src/lib/dead-end.ts')], { importersOf }).runAll, [
+      { rule: 'not-in-map', reason: 'src/lib/dead-end.ts (added) is imported by src/lib/unused.ts, which no test ran and nothing imports' },
+    ]);
+  });
+
+  test('a test file that imports it runs whole', () => {
+    const s = select([change('modified', 'src/lib/fixtures.ts')], { importersOf });
+    assert.deepEqual(s.files, [{ file: 'tests/cart.spec.ts', reasons: ['it imports src/lib/fixtures.ts (modified)'] }]);
+    assert.deepEqual(s.tests.map((t) => t.id), ['adds']);
+  });
+
+  test('import cycles end', () => {
+    assert.deepEqual(select([change('modified', 'src/lib/cycle-a.ts')], { importersOf }).tests.map((t) => t.id), ['pays']);
+  });
+
+  test('a deleted file the map does not know runs everything: its old importers are gone from the scan', () => {
+    assert.deepEqual(rules([change('deleted', 'src/lib/types.ts')], { importersOf }), ['not-in-map']);
+  });
+
+  test('a renamed file is followed from its new path', () => {
+    const renamed = { ...change('renamed', 'src/lib/format.ts'), oldPath: 'src/lib/fmt.ts', oldRepoPath: 'src/lib/fmt.ts' };
+    assert.deepEqual(select([renamed], { importersOf }).tests.map((t) => t.id), ['adds', 'pays']);
   });
 });

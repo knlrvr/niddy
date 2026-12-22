@@ -1,0 +1,123 @@
+// A static import scan of the project: for each file, the files that import it. Selection uses it
+// for files the map doesn't know (new files, type-only files, CSS modules), linking them through
+// their importers.
+//
+// The scan reads every script and stylesheet git knows in the project (tracked, or untracked and
+// not ignored), and finds import, export-from, dynamic import() and require() specifiers, type-only
+// imports included. Relative specifiers are resolved the way bundlers do (extensions, index
+// files, .js written for .ts), and so are the project tsconfig's or jsconfig's `paths`. Package
+// imports are skipped: they're dependencies, which the safety rules cover.
+
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|css|scss|sass|less)$/;
+const EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.d.ts', '.vue', '.svelte', '.astro'];
+
+// import x from 'a'; import { x } from 'a'; import type { X } from 'a'; import 'a'; export * from 'a';
+// export { x } from 'a'; import('a'); require('a'); and CSS @import 'a' / @import url('a').
+const SPECIFIERS = [
+  /\b(?:import|export)\s+(?:type\s+)?(?:[\w*{}\s,$]+?\s+from\s+)?['"]([^'"\n]+)['"]/g,
+  /\bimport\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g,
+  /\brequire\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g,
+  /@import\s+(?:url\(\s*)?['"]([^'"\n]+)['"]/g,
+];
+
+/** The import specifiers in a file's text. */
+export function specifiers(text: string): string[] {
+  // Comments can hold example imports; drop them, keeping line breaks.
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
+  const out = new Set<string>();
+  for (const re of SPECIFIERS) for (const m of code.matchAll(re)) out.add(m[1]);
+  return [...out];
+}
+
+type Aliases = { pattern: string; targets: string[] }[];
+
+/** The project tsconfig's (or jsconfig's) `paths`, with targets made project-relative. */
+function readAliases(projectDir: string): Aliases {
+  for (const name of ['tsconfig.json', 'jsconfig.json']) {
+    const file = path.join(projectDir, name);
+    if (!fs.existsSync(file)) continue;
+    // JSONC: strip comments and trailing commas.
+    const text = fs
+      .readFileSync(file, 'utf8')
+      .replace(/"(?:[^"\\]|\\.)*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => (m.startsWith('"') ? m : ''))
+      .replace(/,(\s*[}\]])/g, '$1');
+    let options: { baseUrl?: string; paths?: Record<string, string[]> };
+    try {
+      options = (JSON.parse(text) as { compilerOptions?: typeof options }).compilerOptions ?? {};
+    } catch {
+      return [];
+    }
+    const base = options.baseUrl ?? '.';
+    return Object.entries(options.paths ?? {}).map(([pattern, targets]) => ({
+      pattern,
+      targets: targets.map((t) => path.posix.normalize(path.posix.join(base, t))),
+    }));
+  }
+  return [];
+}
+
+export class ImportGraph {
+  /** By project path: the project paths of the files that import it. */
+  private importers = new Map<string, Set<string>>();
+  readonly files: Set<string>;
+
+  /** `files` maps each project path to its text. */
+  constructor(files: Map<string, string>, aliases: Aliases = []) {
+    this.files = new Set(files.keys());
+    for (const [file, text] of files) {
+      for (const spec of specifiers(text)) {
+        const target = this.resolve(file, spec, aliases);
+        if (target && target !== file) this.importers.set(target, (this.importers.get(target) ?? new Set()).add(file));
+      }
+    }
+  }
+
+  /** The files that import `file` directly, sorted. */
+  importersOf(file: string): string[] {
+    return [...(this.importers.get(file) ?? [])].sort();
+  }
+
+  private resolve(from: string, spec: string, aliases: Aliases): string | null {
+    const clean = spec.split(/[?#]/)[0];
+    const candidates: string[] = [];
+    if (clean.startsWith('./') || clean.startsWith('../')) {
+      candidates.push(path.posix.normalize(path.posix.join(path.posix.dirname(from), clean)));
+    } else {
+      for (const { pattern, targets } of aliases) {
+        const star = pattern.indexOf('*');
+        if (star < 0 ? clean !== pattern : !(clean.startsWith(pattern.slice(0, star)) && clean.endsWith(pattern.slice(star + 1)))) continue;
+        const middle = star < 0 ? '' : clean.slice(star, clean.length - (pattern.length - star - 1));
+        for (const t of targets) candidates.push(path.posix.normalize(t.replace('*', middle)));
+      }
+    }
+    for (const base of candidates) {
+      const tries = [base, ...EXTENSIONS.map((e) => base + e), ...EXTENSIONS.map((e) => `${base}/index${e}`)];
+      // TypeScript's ESM style: './money.js' names money.ts.
+      const js = /\.([cm]?)js(x?)$/.exec(base);
+      if (js) tries.push(base.replace(/\.[cm]?jsx?$/, `.${js[1]}ts${js[2]}`));
+      const hit = tries.find((t) => this.files.has(t));
+      if (hit) return hit;
+    }
+    return null;
+  }
+}
+
+/** Scans the project's scripts and stylesheets that git knows (tracked, or untracked and not ignored). */
+export function scanImports(projectDir: string): ImportGraph {
+  const listed = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+    cwd: projectDir,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const files = new Map<string, string>();
+  for (const file of new Set(listed.split('\0').filter((f) => SOURCE.test(f)))) {
+    const full = path.join(projectDir, file);
+    // A deleted file can still be listed as tracked until it's committed.
+    if (fs.existsSync(full)) files.set(file, fs.readFileSync(full, 'utf8'));
+  }
+  return new ImportGraph(files, readAliases(projectDir));
+}
