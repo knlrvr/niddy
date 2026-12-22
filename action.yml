@@ -36,6 +36,9 @@ inputs:
   github-token:
     description: The token for the pull request comment.
     default: ${{ github.token }}
+  report-retention-days:
+    description: "How many days GitHub keeps the niddy-report artifact (the HTML report). The same report is in the job summary, and rerunning the job writes it again."
+    default: '14'
 
 outputs:
   report-markdown:
@@ -68,3 +71,4 @@ runs:
         name: niddy-report
         path: ${{ steps.niddy.outputs.report-html }}
         if-no-files-found: ignore
+        retention-days: ${{ inputs.report-retention-days }}

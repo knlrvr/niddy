@@ -21,7 +21,7 @@ None known: no selected test has passed on retry or failed only sometimes in the
 | `tests/search.spec.ts` (whole file) | the test file changed |
 | `tests/auth.setup.ts` › sign in [setup] | a setup project the selected tests depend on |
 | `tests/cart.spec.ts` › adds a reel [chromium] | touched src/lib/money.ts (modified); touched src/cart.ts (modified) |
-| `tests/home.spec.ts` › shows the headline @smoke [chromium] | tagged @smoke, which always runs |
+| `tests/home.spec.ts` › shows the headline @&#8203;smoke [chromium] | tagged @&#8203;smoke, which always runs |
 
 ### Skipped (3)
 

@@ -1,6 +1,6 @@
 ## niddy: 3 of 7 tests selected, plus 1 whole test file
 
-Selective mode: pull request #3 isn't in the 10% sampled for audit, so the selection runs.
+Selective mode: pull request #&#8203;3 isn't in the 10% sampled for audit, so the selection runs.
 
 | | |
 |---|---|
@@ -22,7 +22,7 @@ Selective mode: pull request #3 isn't in the 10% sampled for audit, so the selec
 | `tests/search.spec.ts` (whole file) | the test file changed |
 | `tests/auth.setup.ts` › sign in [setup] | a setup project the selected tests depend on |
 | `tests/cart.spec.ts` › adds a reel [chromium] | touched src/lib/money.ts (modified); touched src/cart.ts (modified) |
-| `tests/home.spec.ts` › shows the headline @smoke [chromium] | tagged @smoke, which always runs |
+| `tests/home.spec.ts` › shows the headline @&#8203;smoke [chromium] | tagged @&#8203;smoke, which always runs |
 
 ### Skipped (3)
 

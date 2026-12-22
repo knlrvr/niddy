@@ -30,8 +30,18 @@ export type ReportInput = {
   flaky: FlakyTest[];
 };
 
-/** Text that can't break a table cell or a line: pipes escaped, line breaks flattened. */
-const text = (s: string) => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ');
+/**
+ * Text that shows as written: it can't break a table cell or a line, turn into a link, an image,
+ * markup or emphasis, or mention anyone. A test title like "shows @admin's badge" would otherwise
+ * notify the GitHub user admin, and "fixes #12" would add a reference to issue 12, from every
+ * report. A zero-width space after the @ or # stops both, as Dependabot's release notes do.
+ */
+const text = (s: string) =>
+  s
+    .replace(/\\/g, '\\\\')
+    .replace(/[|`*_[\]<>~]/g, (c) => `\\${c}`)
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/([@#])(?=[\w-])/g, '$1&#8203;');
 
 /**
  * Inline code, with a fence longer than any run of backticks inside. A pipe needs escaping in a

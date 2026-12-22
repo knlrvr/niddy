@@ -204,6 +204,7 @@
             <ul>
               <li>Which of your source files each test ran</li>
               <li>Each test attempt's result, duration, retry, worker and shard, and which tests ran before it in the same worker</li>
+              <li>Your test titles, file paths and project names, as written, so keep secrets and customer data out of them</li>
             </ul>
           </div>
           <div class="record-card">
@@ -211,9 +212,11 @@
             <ul>
               <li>Request and response bodies, cookies and storage values</li>
               <li>Your source code. Source maps are read, never copied, and <code>niddy doctor</code> checks every record</li>
+              <li>A URL's query string, fragment, user name or password, where tokens and signed links live</li>
             </ul>
           </div>
         </div>
+        <p class="records-more">The README's <a href="https://github.com/knlrvr/niddy#privacy-and-security">privacy section</a> lists what every file holds, who can read it in CI and how long it's kept: the report artifact 14 days, the audit ledger for good.</p>
       </section>
 
       <section class="band status" data-index="08" aria-labelledby="status-title">
@@ -239,7 +242,8 @@
           <li class="is-done"><p><strong>An HTML report</strong>: name the report <code>.html</code> for the same content as one self-contained page, with no scripts or links out, so it opens offline.</p></li>
           <li class="is-done"><p><strong>A GitHub Action</strong>: one step with a <code>command</code> of <code>record</code>, <code>select</code> or <code>audit</code>. It saves main's maps and the audit ledger on a <code>niddy-data</code> branch, only ever adding commits, and puts the report in the job summary and, if you like, a pull request comment. Tested against a local git remote so far.</p></li>
           <li class="is-done"><p><strong>niddy on its own pull requests</strong>: niddy's repository runs this site's suite through the action, in shadow mode: main records the map, and each pull request gets the selection and its audit in the job summary.</p></li>
-          <li class="is-next"><p><strong>Privacy documentation</strong>: exactly what every file niddy writes contains, who can read it in CI, and how long it's kept.</p></li>
+          <li class="is-done"><p><strong>Privacy documentation</strong>: what every file niddy writes contains, who can read it in CI, how long it's kept, and a threat model. URLs are stored without their query strings, and a test title can't mention anyone in a pull request comment.</p></li>
+          <li class="is-next"><p><strong>A performance budget</strong>: recording overhead, selection and lookup time, map size and report time, measured on the storefront, the site and the lab.</p></li>
           <li class="is-later"><p><strong>Flake explanations</strong>, once selection is in real use.</p></li>
         </ul>
       </section>

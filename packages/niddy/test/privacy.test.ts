@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildMap, writeMap } from '../src/coverage-map.ts';
-import { findSourceLeaks, refuseSourcesContent, scanForSource, sourceLines } from '../src/privacy.ts';
+import { findSourceLeaks, refuseSourcesContent, scanForSource, sourceLines, withoutUrlSecrets } from '../src/privacy.ts';
 
 const dirs: string[] = [];
 after(() => dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
@@ -72,6 +72,23 @@ describe('findSourceLeaks', () => {
       env: { playwright: '1.66.1', browser: '161.0.8219.4' },
     };
     assert.deepEqual(findSourceLeaks(record, lines), []);
+  });
+});
+
+describe('withoutUrlSecrets', () => {
+  test('drops the query, the fragment and any user name and password', () => {
+    assert.equal(withoutUrlSecrets('https://maps.example.com/js/api.js?key=AIzaSecret&v=3#init'), 'https://maps.example.com/js/api.js');
+    assert.equal(withoutUrlSecrets('https://user:hunter2@cdn.example.com:8443/@scope/pkg/x.js'), 'https://cdn.example.com:8443/@scope/pkg/x.js');
+    assert.equal(withoutUrlSecrets('http://localhost:4173/#token=abc'), 'http://localhost:4173/');
+  });
+
+  test('cuts every URL in a message and leaves the rest alone', () => {
+    assert.equal(
+      withoutUrlSecrets('iframe https://pay.example.com/frame?session=s3cr3t closed before its last coverage was read; see "https://a.example/b?x=1".'),
+      'iframe https://pay.example.com/frame closed before its last coverage was read; see "https://a.example/b".',
+    );
+    assert.equal(withoutUrlSecrets('worker coverage: Target closed (id=4?)'), 'worker coverage: Target closed (id=4?)');
+    assert.equal(withoutUrlSecrets('http://localhost:4173/assets/vendor-AbC123.js'), 'http://localhost:4173/assets/vendor-AbC123.js');
   });
 });
 

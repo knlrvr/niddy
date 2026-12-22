@@ -154,16 +154,25 @@ describe('upsertComment', () => {
 });
 
 describe('action.yml', () => {
+  const yml = fs.readFileSync(fileURLToPath(new URL('../../../action.yml', import.meta.url)), 'utf8');
+  const block = yml.slice(yml.indexOf('\ninputs:\n'), yml.indexOf('\noutputs:\n'));
+  // Inputs for the action's own later steps, which the script never sees.
+  const forSteps = ['report-retention-days'];
+
   test('passes every input to the script, which reads each one', () => {
-    const yml = fs.readFileSync(fileURLToPath(new URL('../../../action.yml', import.meta.url)), 'utf8');
-    const block = yml.slice(yml.indexOf('\ninputs:\n'), yml.indexOf('\noutputs:\n'));
-    const inputs = [...block.matchAll(/^ {2}([a-z-]+):$/gm)].map((m) => m[1]).sort();
+    const inputs = [...block.matchAll(/^ {2}([a-z-]+):$/gm)].map((m) => m[1]).filter((i) => !forSteps.includes(i)).sort();
     const passed = [...yml.matchAll(/^ {8}NIDDY_ACTION_([A-Z_]+): \$\{\{ inputs\.([a-z-]+) \}\}$/gm)];
     assert.deepEqual(passed.map((m) => m[2]).sort(), inputs);
     for (const [, name, input] of passed) assert.equal(name, input.toUpperCase().replace(/-/g, '_'));
     const script = fs.readFileSync(fileURLToPath(new URL('../src/action/run.ts', import.meta.url)), 'utf8');
     assert.deepEqual([...new Set([...script.matchAll(/input\('([a-z-]+)'/g)].map((m) => m[1]))].sort(), inputs);
     assert.match(yml, /run: node "\$GITHUB_ACTION_PATH\/packages\/niddy\/bin\/niddy-action\.mjs"/);
+  });
+
+  test('keeps the HTML report artifact 14 days unless told otherwise', () => {
+    assert.match(block, /^ {2}report-retention-days:\n(?: {4}.*\n)*? {4}default: '14'$/m);
+    const upload = yml.slice(yml.indexOf('uses: actions/upload-artifact@'));
+    assert.match(upload, /^ {8}retention-days: \$\{\{ inputs\.report-retention-days \}\}$/m);
   });
 });
 

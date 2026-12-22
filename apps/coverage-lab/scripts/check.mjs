@@ -9,7 +9,9 @@
 // niddy can't read). Its attempts' statuses must match `attempts` (default: one attempt that
 // passed), and each attempt's status, worker and earlier tests in the worker must match
 // Playwright's own JSON report (.niddy/playwright/<run>.json).
-// Also scans each checked run's records for source code, which niddy must never store.
+// Also scans each checked run's records for source code, which niddy must never store, and checks
+// that the home page's unmapped script (public/beacon.js, loaded with a key in its query) is listed
+// without the key.
 // Writes .niddy/report.md. Exits 1 if any checked run has a failure or holds source.
 
 import fs from 'node:fs';
@@ -161,4 +163,22 @@ if (privacy.leaks.length) {
 } else {
   console.log(`--> No source code in ${privacy.records} record(s)`);
 }
-process.exit(privacy.leaks.length ? 1 : args.includes('--compare') ? 0 : anyFail ? 1 : 0);
+// The key in the beacon's URL must not reach a record, and the beacon must be listed, or the check
+// proves nothing.
+const KEY = 'lab-not-a-real-key';
+let beaconListed = 0;
+const keyLeaks = [];
+for (const m of modes) {
+  const dir = path.join(outRoot, m);
+  if (!fs.existsSync(dir)) continue;
+  for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
+    const text = fs.readFileSync(path.join(dir, f), 'utf8');
+    if (text.includes(KEY)) keyLeaks.push(`${m}/${f}`);
+    if ((JSON.parse(text).unmappedScripts ?? []).some((u) => u.endsWith('/beacon.js'))) beaconListed++;
+  }
+}
+const urlFail = keyLeaks.length > 0 || beaconListed === 0;
+if (keyLeaks.length) console.error(`--> A URL's query string reached ${keyLeaks.length} record(s):\n    ${keyLeaks.join('\n    ')}`);
+else if (!beaconListed) console.error('--> No record lists /beacon.js as unmapped, so the query-string check found nothing to check');
+else console.log(`--> ${beaconListed} record(s) list /beacon.js as unmapped, none with its query string`);
+process.exit(privacy.leaks.length || urlFail ? 1 : args.includes('--compare') ? 0 : anyFail ? 1 : 0);
