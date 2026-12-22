@@ -108,25 +108,38 @@ test('niddy record names the map after the current commit, and notes uncommitted
   }
 });
 
-test('niddy select lists the tests a change touched, with reasons, and runs everything without a map', () => {
+/**
+ * A git repo holding a Playwright project with src/cart.ts and src/price.ts (the files the
+ * records touch) and one test, committed. The repo's node_modules resolve Playwright, so select
+ * can list the suite.
+ */
+function selectRepo(playwrightConfig = "export default { testDir: 'tests' };\n", price = 'price') {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-select-'));
+  const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo, encoding: 'utf8' });
+  git('init', '-q');
+  fs.writeFileSync(path.join(repo, '.gitignore'), '.niddy/\nnode_modules\n');
+  fs.mkdirSync(path.join(repo, 'src'));
+  fs.writeFileSync(path.join(repo, 'src', 'cart.ts'), 'cart');
+  fs.writeFileSync(path.join(repo, 'src', 'price.ts'), price);
+  fs.symlinkSync(repoModules, path.join(repo, 'node_modules'), 'dir');
+  fs.writeFileSync(path.join(repo, 'package.json'), '{ "type": "module" }');
+  fs.writeFileSync(path.join(repo, 'playwright.config.ts'), playwrightConfig);
+  fs.mkdirSync(path.join(repo, 'tests'));
+  fs.writeFileSync(path.join(repo, 'tests', 'cart.spec.ts'), "import { test } from '@playwright/test';\ntest('adds a reel', () => {});\n");
+  git('add', '.');
+  git('commit', '-qm', 'first');
+  const head = git('rev-parse', 'HEAD').stdout.trim();
+  const select = (...args: string[]) => spawnSync(process.execPath, [cli, 'select', ...args], { cwd: repo, encoding: 'utf8' });
+  const recordRun = () => {
+    fs.cpSync(path.join(dir, 'runs'), path.join(repo, '.niddy', 'runs'), { recursive: true });
+    assert.equal(spawnSync(process.execPath, [cli, 'record'], { cwd: repo, encoding: 'utf8' }).status, 0);
+  };
+  return { repo, git, head, select, recordRun };
+}
+
+test('niddy select lists the tests a change touched, with reasons, and runs everything without a map', () => {
+  const { repo, git, head, select, recordRun } = selectRepo();
   try {
-    const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo, encoding: 'utf8' });
-    git('init', '-q');
-    fs.writeFileSync(path.join(repo, '.gitignore'), '.niddy/\nnode_modules\n');
-    fs.mkdirSync(path.join(repo, 'src'));
-    fs.writeFileSync(path.join(repo, 'src', 'cart.ts'), 'cart');
-    fs.writeFileSync(path.join(repo, 'src', 'price.ts'), 'price');
-    // A Playwright project, so select can list the suite. The repo's node_modules resolve it.
-    fs.symlinkSync(repoModules, path.join(repo, 'node_modules'), 'dir');
-    fs.writeFileSync(path.join(repo, 'package.json'), '{ "type": "module" }');
-    fs.writeFileSync(path.join(repo, 'playwright.config.ts'), "export default { testDir: 'tests' };\n");
-    fs.mkdirSync(path.join(repo, 'tests'));
-    fs.writeFileSync(path.join(repo, 'tests', 'cart.spec.ts'), "import { test } from '@playwright/test';\ntest('adds a reel', () => {});\n");
-    git('add', '.');
-    git('commit', '-qm', 'first');
-    const head = git('rev-parse', 'HEAD').stdout.trim();
-    const select = (...args: string[]) => spawnSync(process.execPath, [cli, 'select', ...args], { cwd: repo, encoding: 'utf8' });
 
     const usage = select();
     assert.equal(usage.status, 1);
@@ -137,8 +150,7 @@ test('niddy select lists the tests a change touched, with reasons, and runs ever
     assert.equal(noMap.status, 0, noMap.stderr);
     assert.match(noMap.stdout, /Run every test:\n {2}- No readable map in \.niddy\/maps.*\[no-map\]/);
 
-    fs.cpSync(path.join(dir, 'runs'), path.join(repo, '.niddy', 'runs'), { recursive: true });
-    assert.equal(spawnSync(process.execPath, [cli, 'record'], { cwd: repo, encoding: 'utf8' }).status, 0);
+    recordRun();
     const text = select('--base', 'HEAD');
     assert.equal(text.status, 0, text.stderr);
     assert.match(text.stdout, new RegExp(`against HEAD, map of ${head.slice(0, 12)} \\(the merge base\\)`));
@@ -169,6 +181,39 @@ test('niddy select lists the tests a change touched, with reasons, and runs ever
     assert.deepEqual(unlisted.runAll.map((r: { rule: string }) => r.rule), ['no-listing']);
     assert.match(unlisted.runAll[0].reason, /broken config/);
     assert.deepEqual(unlisted.tests, []);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('niddy select runs every Firefox test when a changed file branches on the browser, now or at the map', () => {
+  const config = "export default { testDir: 'tests', projects: [{ name: 'chromium' }, { name: 'firefox', use: { browserName: 'firefox' } }] };\n";
+  const { repo, select, recordRun } = selectRepo(config, 'export const safari = /Safari/.test(navigator.userAgent);\n');
+  try {
+    recordRun();
+    const firefoxTests = (s: { tests: { project: string; reasons: string[] }[] }) => s.tests.filter((t) => t.project === 'firefox');
+
+    // Taking the check out: the map's commit had it.
+    fs.writeFileSync(path.join(repo, 'src', 'price.ts'), 'export const safari = false;\n');
+    const removed = JSON.parse(select('--base', 'HEAD', '--json').stdout);
+    assert.deepEqual(removed.runAll, []);
+    assert.deepEqual(firefoxTests(removed).map((t) => t.reasons), [['src/price.ts (modified) branched on the browser before this change: it reads navigator.userAgent']]);
+
+    // Putting one in, or changing one: the working tree has it.
+    fs.writeFileSync(path.join(repo, 'src', 'price.ts'), "export const safari = navigator.vendor === 'Apple Computer, Inc.';\n");
+    fs.writeFileSync(path.join(repo, 'src', 'cart.ts'), "export const prefixed = 'webkitRequestFullscreen' in document.body;\n");
+    const added = JSON.parse(select('--base', 'HEAD', '--json').stdout);
+    assert.deepEqual(firefoxTests(added).map((t) => t.reasons), [
+      [
+        'src/cart.ts (modified) branches on the browser: it uses webkitRequestFullscreen',
+        'src/price.ts (modified) branches on the browser: it reads navigator.vendor',
+      ],
+    ]);
+
+    // A change only to a file that has never had a browser check: no Firefox test.
+    spawnSync('git', ['checkout', '-q', '--', 'src/price.ts'], { cwd: repo });
+    fs.writeFileSync(path.join(repo, 'src', 'cart.ts'), 'cart 2');
+    assert.deepEqual(firefoxTests(JSON.parse(select('--base', 'HEAD', '--json').stdout)), []);
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
   }

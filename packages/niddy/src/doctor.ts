@@ -129,7 +129,7 @@ export function diagnose(listing: DoctorListing, cwd: string, run: string): Diag
   for (const p of listing.projects) {
     const name = p.name ? `Project "${p.name}"` : 'The project';
     if (p.browser !== 'chromium') {
-      setup.push({ level: 'note', text: `${name} runs ${p.browser}. niddy can't record it: coverage is Chromium-only, so selection always runs its tests.` });
+      setup.push({ level: 'note', text: `${name} runs ${p.browser}. niddy can't record it: coverage is Chromium-only, so selection runs the tests here that it selects in Chromium, and all of them when a changed file branches on the browser.` });
     } else if (keepsRenderDocumentOff(p.launchArgs)) {
       setup.push({ level: 'ok', text: `${name} launches Chromium with niddyChromiumArgs` });
     } else {

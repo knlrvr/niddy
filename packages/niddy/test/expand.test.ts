@@ -68,6 +68,7 @@ describe('expandSelection', () => {
       { name: 'cleanup', browser: 'chromium', launchArgs: [], distDir: '.next', publicPath: '/_next/', outDir: '.niddy', dependencies: [], teardown: null },
       { name: 'chromium', browser: 'chromium', launchArgs: [], distDir: '.next', publicPath: '/_next/', outDir: '.niddy', dependencies: ['setup'], teardown: null },
       { name: 'mobile', browser: 'chromium', launchArgs: [], distDir: '.next', publicPath: '/_next/', outDir: '.niddy', dependencies: [], teardown: null },
+      { name: 'firefox', browser: 'firefox', launchArgs: [], distDir: '.next', publicPath: '/_next/', outDir: '.niddy', dependencies: ['setup'], teardown: null },
     ],
     tests: [
       t('r1', 'tests/returns.spec.ts', ['a return', 'requests'], 'chromium', [6]),
@@ -79,6 +80,9 @@ describe('expandSelection', () => {
       t('s1', 'tests/auth.setup.ts', ['sign in'], 'setup'),
       t('k1', 'tests/cleanup.teardown.ts', ['sign out'], 'cleanup'),
       t('m1', 'tests/home.spec.ts', ['home'], 'mobile'),
+      t('r3-firefox', 'tests/returns.spec.ts', ['unknown number'], 'firefox'),
+      t('c1-firefox', 'tests/catalog.spec.ts', ['rods'], 'firefox'),
+      t('h-firefox', 'tests/home.spec.ts', ['home'], 'firefox'),
     ],
   };
   const traits: Record<string, TestFileTraits> = {
@@ -91,12 +95,13 @@ describe('expandSelection', () => {
     tests: tests.map((x) => ({ ...x, reasons: ['touched src/x.ts (modified)'] })),
     files,
     ignored: [],
-    total: 9,
+    total: 12,
   });
   const from = (id: string) => {
     const x = listing.tests.find((l) => l.id === id)!;
     return { id, file: path.relative(cwd, x.file), titlePath: x.titlePath, project: x.project };
   };
+  const chromiumOnly: DoctorListing = { ...listing, projects: listing.projects.filter((p) => p.browser === 'chromium'), tests: listing.tests.filter((x) => x.project !== 'firefox') };
   const reasonsOf = (s: Selection, id: string) => s.tests.find((x) => x.id === id)?.reasons;
 
   test('a test in a serial group brings the rest of its group in the same project, and nothing else from the file', () => {
@@ -119,13 +124,43 @@ describe('expandSelection', () => {
 
   test('a whole test file brings the setup project too; a project with no dependencies brings none', () => {
     assert.ok(reasonsOf(expandSelection(picked([], [{ file: 'tests/catalog.spec.ts', reasons: ['the test file changed'] }]), listing, traitsOf, cwd), 's1'));
-    assert.deepEqual(expandSelection(picked([from('m1')]), listing, traitsOf, cwd).tests.map((x) => x.id), ['m1']);
+    assert.deepEqual(expandSelection(picked([from('m1')]), chromiumOnly, traitsOf, cwd).tests.map((x) => x.id), ['m1']);
   });
 
   test('a selection that already runs everything, or that selects nothing, is left alone', () => {
     const all: Selection = { ...picked([from('r1')]), runAll: [{ rule: 'dependencies', reason: 'package.json (modified)' }] };
     assert.equal(expandSelection(all, listing, traitsOf, cwd), all);
     assert.deepEqual(expandSelection(picked([]), listing, traitsOf, cwd).tests, []);
+  });
+
+  test('a test selected in Chromium is selected in the Firefox project too, and Firefox brings its setup project', () => {
+    const s = expandSelection(picked([from('r3')]), listing, traitsOf, cwd);
+    assert.deepEqual(reasonsOf(s, 'r3-firefox'), ['unknown number was selected in the chromium project, and niddy records Chromium only']);
+    assert.equal(reasonsOf(s, 'c1-firefox'), undefined);
+    assert.deepEqual(reasonsOf(expandSelection(picked([from('m1')]), listing, traitsOf, cwd), 'h-firefox'), [
+      'home was selected in the mobile project, and niddy records Chromium only',
+    ]);
+    // Firefox depends on setup too, so a Firefox test alone brings it.
+    const firefoxOnly = expandSelection(picked([from('r3-firefox')]), listing, traitsOf, cwd);
+    assert.deepEqual(reasonsOf(firefoxOnly, 's1'), ['the firefox project depends on the setup project']);
+    assert.equal(reasonsOf(firefoxOnly, 'r3'), undefined);
+  });
+
+  test('a whole test file already runs in every browser, so its tests are not added one by one', () => {
+    const s = expandSelection(picked([from('c1')]), listing, traitsOf, cwd);
+    assert.equal(reasonsOf(s, 'c1-firefox'), undefined);
+    assert.deepEqual(s.files.map((f) => f.file), ['tests/catalog.spec.ts']);
+  });
+
+  test('a changed file that branches on the browser runs every test in the non-Chromium projects', () => {
+    const why = 'src/lib/ua.ts (modified) branches on the browser: it reads navigator.userAgent';
+    const s = expandSelection(picked([from('m1')]), listing, traitsOf, cwd, [why]);
+    assert.deepEqual(reasonsOf(s, 'r3-firefox'), [why]);
+    assert.deepEqual(reasonsOf(s, 'c1-firefox'), [why]);
+    assert.deepEqual(reasonsOf(s, 'h-firefox'), ['home was selected in the mobile project, and niddy records Chromium only', why]);
+    assert.equal(reasonsOf(s, 'r3'), undefined);
+    // With no non-Chromium project, it adds nothing.
+    assert.deepEqual(expandSelection(picked([from('m1')]), chromiumOnly, traitsOf, cwd, [why]).tests.map((x) => x.id), ['m1']);
   });
 
   test('a test the listing no longer has is kept as the lookup found it, without expansion', () => {

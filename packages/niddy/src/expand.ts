@@ -4,6 +4,9 @@
 // - A test in a serial group (test.describe.serial) brings the whole group.
 // - A test in a file with beforeAll/afterAll hooks, worker-scoped fixtures (in the file or a
 //   helper it imports), or test.describe.configure({ mode: 'serial' }) brings the whole file.
+// - A test selected in a Chromium project is selected in every non-Chromium project that has
+//   it, and a changed file that branches on the browser (browsers.ts) runs every test in those
+//   projects: niddy records Chromium only.
 // - Any test brings the projects its project depends on, and their dependencies, plus their
 //   teardown projects: setup projects run whenever a test that needs them is selected.
 //
@@ -27,7 +30,7 @@ const SERIAL_DESCRIBE = /\.describe\.serial(?:\.only|\.skip|\.fixme)?\s*\(/g;
 const WORKER_FIXTURE = /\bscope\s*:\s*['"]worker['"]/;
 
 /** Drops comments, keeping line breaks so line numbers still match. */
-function code(text: string): string {
+export function stripComments(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
 }
 
@@ -36,13 +39,13 @@ function code(text: string): string {
  * imports, directly or not, where worker fixtures are often defined.
  */
 export function testFileTraits(text: string, helpers: { file: string; text: string }[] = []): TestFileTraits {
-  const src = code(text);
+  const src = stripComments(text);
   const wholeFile: string[] = [];
   const hook = HOOK.exec(src);
   if (hook) wholeFile.push(`it has ${hook[1] === 'afterAll' ? 'an' : 'a'} ${hook[1]} hook`);
   if (SERIAL_MODE.test(src)) wholeFile.push("it sets mode: 'serial'");
   if (WORKER_FIXTURE.test(src)) wholeFile.push('it defines a worker-scoped fixture');
-  const fixtures = helpers.find((h) => WORKER_FIXTURE.test(code(h.text)));
+  const fixtures = helpers.find((h) => WORKER_FIXTURE.test(stripComments(h.text)));
   if (fixtures) wholeFile.push(`it uses ${fixtures.file}, which defines a worker-scoped fixture`);
   const serialLines = [...src.matchAll(SERIAL_DESCRIBE)].map((m) => src.slice(0, m.index).split('\n').length);
   return { wholeFile, serialLines };
@@ -50,13 +53,15 @@ export function testFileTraits(text: string, helpers: { file: string; text: stri
 
 /**
  * Grows a selection by the rules above. `cwd` is the project directory the selection's paths are
- * relative to; the listing's files are absolute.
+ * relative to; the listing's files are absolute. `browserBranches` says, for each changed file
+ * that branches on the browser, why.
  */
 export function expandSelection(
   selection: Selection,
   listing: DoctorListing,
   traitsOf: (file: string) => TestFileTraits,
   cwd: string,
+  browserBranches: string[] = [],
 ): Selection {
   if (selection.runAll.length) return selection;
   const rel = (t: DoctorTest) => path.relative(cwd, t.file).split(path.sep).join('/');
@@ -96,8 +101,24 @@ export function expandSelection(
     }
   }
 
-  // Projects the selected tests' projects depend on, and the teardowns of those.
+  // Browsers niddy can't record: the same tests there, or all of their tests.
   const projects = new Map(listing.projects.map((p) => [p.name, p]));
+  const isChromium = (name: string) => (projects.get(name)?.browser ?? 'chromium') === 'chromium';
+  const others = listing.tests.filter((t) => !isChromium(t.project));
+  for (const selected of [...tests.values()]) {
+    const t = byId.get(selected.id);
+    // A whole file already runs in every project.
+    if (!t || !isChromium(t.project) || files.has(rel(t))) continue;
+    const key = JSON.stringify(t.titlePath);
+    for (const other of others) {
+      if (other.file === t.file && JSON.stringify(other.titlePath) === key) {
+        addTest(other, `${label(t)} was selected in the ${t.project} project, and niddy records Chromium only`);
+      }
+    }
+  }
+  for (const why of browserBranches) for (const other of others) addTest(other, why);
+
+  // Projects the selected tests' projects depend on, and the teardowns of those.
   const running = new Set<string>();
   for (const t of tests.values()) running.add(t.project);
   for (const t of listing.tests) if (files.has(rel(t))) running.add(t.project);

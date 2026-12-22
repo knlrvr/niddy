@@ -26,6 +26,7 @@
 //   npx niddy doctor [--config <file>] [--run <name>]
 //     Checks the project's niddy setup and the last run's records. See src/doctor.ts.
 
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -183,7 +184,7 @@ function record() {
  * Grows a selection by the suite's structure (src/expand.ts), or turns it into a full run if
  * Playwright can't list the suite.
  */
-function expand(selection, imports) {
+function expand(selection, imports, browserBranches) {
   const { listProject } = doctorModule;
   const { expandSelection, testFileTraits } = expandModule;
   let listing;
@@ -221,7 +222,7 @@ function expand(selection, imports) {
     }
     return traits.get(file);
   };
-  return expandSelection(selection, listing, traitsOf, process.cwd());
+  return expandSelection(selection, listing, traitsOf, process.cwd(), browserBranches);
 }
 
 let doctorModule;
@@ -278,7 +279,29 @@ async function select() {
     selection.runAll.unshift(...mapMismatches(found.map.meta, stateBeforeRun(process.cwd(), found.map.meta)));
   }
   if (found.found && !selection.runAll.length) {
-    const expanded = expand(selection, imports);
+    // Changed files that branch on the browser, which Chromium's coverage can't vouch for: as
+    // they are now, or as they were at the map's commit, so removing a branch counts too.
+    const { engineSpecific } = await import('../src/browsers.ts');
+    const { describeChange } = await import('../src/select.ts');
+    const atMap = (file) => {
+      try {
+        return execFileSync('git', ['show', `${found.mapCommit}:./${file}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      } catch {
+        return null;
+      }
+    };
+    const ignored = new Set(selection.ignored.map((i) => i.file));
+    const browserBranches = [];
+    for (const change of changes) {
+      if (ignored.has(change.path)) continue;
+      const now = change.status === 'deleted' ? null : readChanged(change.path);
+      const before = change.status === 'added' ? null : atMap(change.oldPath ?? change.path);
+      const whyNow = now === null ? null : engineSpecific(now);
+      const whyBefore = before === null ? null : engineSpecific(before);
+      if (whyNow) browserBranches.push(`${describeChange(change)} branches on the browser: ${whyNow}`);
+      else if (whyBefore) browserBranches.push(`${describeChange(change)} branched on the browser before this change: ${whyBefore}`);
+    }
+    const expanded = expand(selection, imports, browserBranches);
     if (expanded) Object.assign(selection, expanded);
   }
   for (const note of found.skipped) console.error(`niddy select: skipped a map it couldn't read: ${note}`);

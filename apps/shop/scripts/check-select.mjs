@@ -1,4 +1,4 @@
-// Checks `niddy select` on the storefront with eight pull requests. The expected answers come
+// Checks `niddy select` on the storefront with ten pull requests. The expected answers come
 // from the run's records and a plain reading of the test files, never through niddy's own code.
 //
 //   1. Change the cart total (src/lib/totals.ts): the tests whose records touched it (including
@@ -18,6 +18,12 @@
 //      by the build-config rule).
 //
 // Every other pull request must keep the map: the build, lockfile and versions still match.
+//
+// The last two run with a config that adds Firefox and WebKit projects to the suite, which niddy
+// can't record (selection only lists the suite, so neither browser has to be installed):
+//
+//   9. Change the cart total again: the same tests as 1, and each of them in Firefox and WebKit.
+//  10. Add a user-agent check to src/lib/totals.ts: every test in Firefox and WebKit.
 //
 // Run after the suite. The pull requests are made in a throwaway clone of this repo at HEAD, so
 // the working tree here is never touched: the run's map is saved there as HEAD's, the files are
@@ -96,14 +102,29 @@ try {
   // The clone has no node_modules; Playwright and niddy resolve from this repo's.
   // A symlink isn't a directory to git, so `node_modules/` in .gitignore misses it.
   fs.symlinkSync(path.join(top, 'node_modules'), path.join(clone, 'node_modules'), 'dir');
-  fs.appendFileSync(path.join(clone, '.git', 'info', 'exclude'), '/node_modules\n');
+  fs.appendFileSync(path.join(clone, '.git', 'info', 'exclude'), `/node_modules\n/${project}/playwright.browsers.config.ts\n`);
+  // The storefront's config with Firefox and WebKit projects, which depend on setup as chromium does.
+  fs.writeFileSync(
+    path.join(app, 'playwright.browsers.config.ts'),
+    `import { devices } from '@playwright/test';
+import base from './playwright.config';
+export default {
+  ...base,
+  projects: [
+    ...base.projects!,
+    { name: 'firefox', use: devices['Desktop Firefox'], dependencies: ['setup'] },
+    { name: 'webkit', use: devices['Desktop Safari'], dependencies: ['setup'] },
+  ],
+};
+`,
+  );
 
   /** Starts from HEAD, applies `edit`, and selects. */
-  const pullRequest = (edit) => {
+  const pullRequest = (edit, ...args) => {
     execFileSync('git', ['-C', clone, 'checkout', '-q', '--', '.']);
     execFileSync('git', ['-C', clone, 'clean', '-qfd', '--', project]);
     edit(app);
-    return JSON.parse(execFileSync(process.execPath, [niddy, 'select', '--base', head, '--json'], { cwd: app, encoding: 'utf8' }));
+    return JSON.parse(execFileSync(process.execPath, [niddy, 'select', '--base', head, '--json', ...args], { cwd: app, encoding: 'utf8' }));
   };
   const totals = 'src/lib/totals.ts';
   const before = fs.readFileSync(path.join(app, totals), 'utf8');
@@ -119,6 +140,12 @@ try {
   results.serial = pullRequest((a) => fs.appendFileSync(path.join(a, 'src/lib/returns.ts'), '\n// A change.\n'));
   results.beforeAll = pullRequest((a) => fs.appendFileSync(path.join(a, 'src/components/size-guide-button.tsx'), '\n// A change.\n'));
   results.route = pullRequest((a) => fs.appendFileSync(path.join(a, 'src/app/api/products/route.ts'), '\n// A server-side change.\n'));
+  const browsers = ['--playwright-config', 'playwright.browsers.config.ts'];
+  results.browserTotals = pullRequest((a) => fs.writeFileSync(path.join(a, totals), before.replace('subtotal >= 100', 'subtotal >= 120')), ...browsers);
+  results.userAgent = pullRequest(
+    (a) => fs.writeFileSync(path.join(a, totals), `${before}\nexport const isSafari = () => /Safari/.test(navigator.userAgent);\n`),
+    ...browsers,
+  );
   results.buildConfig = pullRequest((a) => fs.appendFileSync(path.join(a, 'next.config.ts'), '\n// A build change.\n'));
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -179,6 +206,39 @@ lines.push('Changing an API route runs everything, by the server-code rule.');
 const mapBuild = results.buildConfig.runAll.find((r) => r.rule === 'map-build');
 if (!mapBuild?.reason.includes('next.config.ts changed')) problems.push(`next.config.ts: should run everything, naming the build input, but gave ${JSON.stringify(results.buildConfig.runAll)}`);
 lines.push(`Changing next.config.ts runs everything: ${mapBuild?.reason}.`);
+
+// 9 and 10. Browsers niddy can't record. A test runs in a browser if it's selected there, or its
+// file runs whole (in every project).
+const key = (file, titlePath) => `${file} › ${titlePath.join(' › ')}`;
+const chromiumTests = records.filter((r) => r.test.project === 'chromium');
+const inBrowser = (s, browser) =>
+  new Set([
+    ...s.tests.filter((t) => t.project === browser).map((t) => key(t.file, t.titlePath)),
+    ...chromiumTests.filter((r) => s.files.some((f) => f.file === r.test.file)).map((r) => key(r.test.file, r.test.titlePath)),
+  ]);
+const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
+
+if (results.browserTotals.runAll.length) problems.push(`the cart total, with browsers: ran everything: ${JSON.stringify(results.browserTotals.runAll)}`);
+const chromiumKept = new Set([...actualRun(results.browserTotals)].filter((id) => titleOf.has(id)));
+if (!sameSet(chromiumKept, actualRun(results.totals))) problems.push('the cart total, with browsers: the Chromium selection changed');
+const expectedEverywhere = new Set(chromiumTests.filter((r) => expectedTotals.has(r.test.id)).map((r) => key(r.test.file, r.test.titlePath)));
+for (const browser of ['firefox', 'webkit']) {
+  const got = inBrowser(results.browserTotals, browser);
+  if (!sameSet(got, expectedEverywhere)) {
+    problems.push(`the cart total, with browsers: ${browser} runs ${[...got].sort().join('; ')}, not ${[...expectedEverywhere].sort().join('; ')}`);
+  }
+}
+lines.push(`With Firefox and WebKit projects, the cart total change also runs its ${expectedEverywhere.size} chromium tests in each of them.`);
+
+if (results.userAgent.runAll.length) problems.push(`a user-agent check: ran everything: ${JSON.stringify(results.userAgent.runAll)}`);
+const everyTest = new Set(chromiumTests.map((r) => key(r.test.file, r.test.titlePath)));
+for (const browser of ['firefox', 'webkit']) {
+  if (!sameSet(inBrowser(results.userAgent, browser), everyTest)) problems.push(`a user-agent check: should run all ${everyTest.size} tests in ${browser}`);
+  const branch = results.userAgent.tests.find((t) => t.project === browser && t.reasons.some((r) => r.includes('src/lib/totals.ts (modified) branches on the browser: it reads navigator.userAgent')));
+  if (!branch) problems.push(`a user-agent check: no ${browser} test names the check`);
+}
+const uaChromium = [...actualRun(results.userAgent)].filter((id) => titleOf.has(id)).length;
+lines.push(`Adding a user-agent check to totals.ts runs all ${everyTest.size} tests in Firefox and in WebKit, and ${uaChromium} in Chromium, as for any change to it.`);
 
 if (problems.length) {
   console.error(`niddy select is wrong on the storefront:\n  ${problems.join('\n  ')}`);
