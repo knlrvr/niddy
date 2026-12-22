@@ -89,6 +89,23 @@ describe('niddy doctor', () => {
     assert.match(out, /✓ All 1 scripts in dist have source maps/);
     assert.match(out, /✓ 2 of 2 tests recorded/);
     assert.match(out, /1 skipped test\(s\) aren't counted/);
+    assert.match(out, /✓ No source code in 2 record\(s\) and 0 map\(s\)/);
+  });
+
+  test('a record holding a line of a source file fails the privacy check', () => {
+    const root = writeProject({ globalSetup: true, chromiumArgs: true, sourceMaps: true, specImport: 'niddy/playwright' });
+    fs.mkdirSync(path.join(root, 'src'));
+    fs.writeFileSync(path.join(root, 'src', 'cart.ts'), 'export const cartTotal = (items: number[]) => items.reduce((a, b) => a + b, 0);\n');
+    writeRecords(root);
+    const dir = path.join(root, '.niddy', 'runs', 'snapshot');
+    const [first] = fs.readdirSync(dir);
+    const record = JSON.parse(fs.readFileSync(path.join(dir, first), 'utf8'));
+    fs.writeFileSync(path.join(dir, first), JSON.stringify({ ...record, errors: ['export const cartTotal = (items: number[]) => items.reduce((a, b) => a + b, 0);'] }));
+    const { code, out } = doctor(root);
+
+    assert.equal(code, 1, out);
+    assert.match(out, /✗ Source code found, scanning 2 record\(s\) and 0 map\(s\)/);
+    assert.match(out, /errors\[0\] holds a line of src\/cart\.ts:1/);
   });
 
   test('a broken project gets a ✗ for each problem, and exits 1', () => {
