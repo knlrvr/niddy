@@ -49,6 +49,13 @@ describe('totals and nextBatch', () => {
     assert.deepEqual(totals(executions, { cpu: 4, latency: 100 }), { passed: 1, failed: 1, attempts: 2, executions: 1 });
   });
 
+  test('batches that ran the whole file count apart from those that ran the test alone', () => {
+    const executions = [run(null, 5, 0), { ...run(null, 2, 3), scope: 'file' as const }];
+    assert.deepEqual(totals(executions, null), { passed: 5, failed: 0, attempts: 5, executions: 1 });
+    assert.deepEqual(totals(executions, null, 'file'), { passed: 2, failed: 3, attempts: 5, executions: 1 });
+    assert.match(batchRunName('t', null, 1, 'file'), /^flake-t-none-whole-file-/);
+  });
+
   test('batches until 10 runs on each side, never past the maximum', () => {
     const limits = { min: 10, max: 100, batch: 10 };
     assert.equal(nextBatch({ passed: 0, failed: 0 }, limits), 10);

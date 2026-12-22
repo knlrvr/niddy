@@ -53,7 +53,12 @@
 //     10) passing and failing runs, or --max (default 100) attempts. --cpu, --latency and
 //     --workers run it under stress. Every batch goes in the flake manifest,
 //     <outDir>/flakes/<test id>.json, with its stress; batches under the same stress from earlier
-//     invocations count. See src/flake/repro.ts and src/stress.ts.
+//     invocations count. --whole-file runs the test's whole file, for a flake that depends on the
+//     tests before it, and still counts only the test. See src/flake/repro.ts and src/stress.ts.
+//
+//   npx niddy flake explain <test> [--setting <key>] [--dir <path>] [--top <n>] [--json]
+//     Compares the passing and failing runs repro collected, under one setting (default: the one
+//     with the most runs on its smaller side), and ranks what tells them apart. See src/flake/.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -99,6 +104,8 @@ Usage:
   npx niddy flake repro <test> [--project <name>]        rerun one test until it has 10 passing and 10 failing
          [--min <n>] [--max <n>] [--batch <n>]           runs (or --max attempts, default 100), recording events
          [--cpu <rate>] [--latency <ms>] [--workers <n>] under CPU throttling, added latency or more workers
+         [--whole-file]                                  with the tests before it in its file
+  npx niddy flake explain <test> [--setting <key>]       what tells its failing runs from its passing ones
   npx niddy help                                         show this message
 
 Recording happens in your tests: import { test, expect } from 'niddy/playwright'.
@@ -667,7 +674,7 @@ async function audit() {
 /** `niddy flake repro <test>`. */
 async function flakeRepro() {
   const repro = await import('../src/flake/repro.ts');
-  const { checkStress, stressKey } = await import('../src/stress.ts');
+  const { checkStress } = await import('../src/stress.ts');
   const { listProject } = await import('../src/doctor.ts');
   const query = rest[1];
   if (!query || query.startsWith('--')) {
@@ -726,7 +733,11 @@ async function flakeRepro() {
   const { testList } = await import('../src/run.ts');
   const listFile = path.join(outDir, 'flakes', `${test.id}.test-list.txt`);
   fs.mkdirSync(path.dirname(listFile), { recursive: true });
-  fs.writeFileSync(listFile, `# Written by niddy flake repro.\n${testList({ tests: [{ file, titlePath: test.titlePath, project: test.project }], files: [] }, listing.rootDir, process.cwd()).join('\n')}\n`);
+  // --whole-file runs the test's whole file, for a flake that depends on the tests before it.
+  const lines = rest.includes('--whole-file')
+    ? [`${test.project ? `[${test.project}] › ` : ''}${path.relative(listing.rootDir, test.file).split(path.sep).join('/')}`]
+    : testList({ tests: [{ file, titlePath: test.titlePath, project: test.project }], files: [] }, listing.rootDir, process.cwd());
+  fs.writeFileSync(listFile, `# Written by niddy flake repro.\n${lines.join('\n')}\n`);
 
   let cli;
   try {
@@ -735,14 +746,15 @@ async function flakeRepro() {
     console.error(`niddy flake repro: @playwright/test isn't installed in ${process.cwd()}.`);
     process.exit(1);
   }
-  const key = stressKey(stress);
+  const scope = rest.includes('--whole-file') ? 'file' : undefined;
+  const key = repro.settingKey(stress, scope);
   const json = rest.includes('--json');
   const say = (line) => !json && console.log(line);
   say(`niddy flake repro: [${test.project}] ${test.title}, under ${key === 'none' ? 'no stress' : key}.`);
-  let sofar = repro.totals(manifest.executions, stress);
+  let sofar = repro.totals(manifest.executions, stress, scope);
   if (sofar.attempts) say(`Earlier batches under the same stress: ${sofar.passed} passed, ${sofar.failed} failed.`);
   for (let n = repro.nextBatch(sofar, { min, max, batch }); n > 0; n = repro.nextBatch(sofar, { min, max, batch })) {
-    const run = repro.batchRunName(test.id, stress);
+    const run = repro.batchRunName(test.id, stress, Date.now(), scope);
     const startedAt = Date.now();
     const result = spawnSync(
       process.execPath,
@@ -756,20 +768,72 @@ async function flakeRepro() {
       console.error(`niddy flake repro: the batch left no records of the test in ${shown(runDir)}. Does it use niddy's fixture, and does the config's globalSetup include niddyGlobalSetup?\n${`${result.stdout}\n${result.stderr}`.trim().split('\n').slice(-20).join('\n')}`);
       process.exit(1);
     }
-    manifest.executions.push({ run, stress, startedAt, ...counts });
+    manifest.executions.push({ run, stress, ...(scope ? { scope } : {}), startedAt, ...counts });
     repro.writeManifest(manifestFile, manifest);
-    sofar = repro.totals(manifest.executions, stress);
+    sofar = repro.totals(manifest.executions, stress, scope);
     say(`  batch of ${n}: ${counts.passed} passed, ${counts.failed} failed (so far ${sofar.passed} passed, ${sofar.failed} failed)`);
   }
   const enough = sofar.passed >= min && sofar.failed >= min;
   if (json) {
-    console.log(JSON.stringify({ test: manifest.test, stress, ...sofar, enough, manifest: manifestFile }, null, 2));
+    console.log(JSON.stringify({ test: manifest.test, stress, ...(scope ? { scope } : {}), ...sofar, enough, manifest: manifestFile }, null, 2));
   } else if (enough) {
     console.log(`Under ${key === 'none' ? 'no stress' : key}: ${sofar.passed} passed and ${sofar.failed} failed in ${sofar.executions} batches, enough to compare. Batches are listed in ${shown(manifestFile)}.`);
   } else if (sofar.failed === 0) {
-    console.log(`It passed all ${sofar.passed} times under ${key === 'none' ? 'no stress' : key}. Try stress (--cpu 4, --latency 200, --workers 4) or a higher --max.`);
+    console.log(`It passed all ${sofar.passed} times under ${key === 'none' ? 'no stress' : key}. Try stress (--cpu 4, --latency 200, --workers 4), --whole-file if it may depend on the tests before it, or a higher --max.`);
   } else {
     console.log(`Under ${key === 'none' ? 'no stress' : key}: ${sofar.passed} passed and ${sofar.failed} failed in ${sofar.attempts} attempts, short of ${min} on each side. Run it again to add batches, or raise --max.`);
+  }
+}
+
+/** `niddy flake explain <test>`. */
+async function flakeExplain() {
+  const repro = await import('../src/flake/repro.ts');
+  const { explain } = await import('../src/flake/explain.ts');
+  const query = rest[1];
+  if (!query || query.startsWith('--')) {
+    console.error('niddy flake explain: name the test: its ID, its title, or part of its title.');
+    process.exit(1);
+  }
+  const outDir = path.resolve(flag('dir', '.niddy'));
+  const found = repro.findManifests(repro.readManifests(outDir), query);
+  if (found.length !== 1) {
+    console.error(
+      found.length
+        ? `niddy flake explain: "${query}" names ${found.length} tests:\n${found.map((m) => `  ${m.test.id}  [${m.test.project}] ${m.test.titlePath.join(' › ')}`).join('\n')}`
+        : `niddy flake explain: no runs of "${query}" in ${shown(path.join(outDir, 'flakes'))}. Collect them first: npx niddy flake repro "${query}".`,
+    );
+    process.exit(1);
+  }
+  let result;
+  try {
+    result = explain(outDir, found[0], flag('setting'));
+  } catch (e) {
+    console.error(`niddy flake explain: ${e.message}`);
+    process.exit(1);
+  }
+  const top = Number(flag('top', 5));
+  if (rest.includes('--json')) {
+    const { alignment, ...rest } = result;
+    console.log(JSON.stringify({ ...rest, reference: alignment.reference, hypotheses: result.hypotheses.slice(0, top).map((h) => ({ ...h, lead: { ...h.lead, runs: undefined }, facts: h.facts.map((f) => f.text) })) }, null, 2));
+    return;
+  }
+  const t = result.test;
+  console.log(`niddy flake explain: ${t.project ? `[${t.project}] ` : ''}${t.titlePath.join(' › ')}`);
+  console.log(`Compared ${result.failed} failing and ${result.passed} passing runs from ${result.executions} batch${result.executions === 1 ? '' : 'es'}, under ${result.setting}.`);
+  if (result.settings.length > 1) console.log(`Other settings: ${result.settings.filter((s) => s.key !== result.setting).map((s) => `${s.key} (${s.failed} failed, ${s.passed} passed)`).join(', ')}. Pick one with --setting.`);
+  if (result.skipped.length) console.log(`Left out: ${result.skipped.length} attempt(s), such as ${result.skipped[0]}.`);
+  if (!result.failed || !result.passed) {
+    console.log(`\nThere's nothing to compare without both passing and failing runs. Collect more: npx niddy flake repro "${query}".`);
+    return;
+  }
+  if (!result.hypotheses.length) {
+    console.log('\nNothing is more common in the failing runs than in the passing ones.');
+    return;
+  }
+  console.log('');
+  for (const [i, h] of result.hypotheses.slice(0, top).entries()) {
+    console.log(`${i + 1}. ${h.lead.text}`);
+    console.log(`   in ${h.failing.with} of ${h.failing.of} failing runs and ${h.passing.with} of ${h.passing.of} passing runs${h.facts.length > 1 ? `, with ${h.facts.length - 1} linked fact${h.facts.length === 2 ? '' : 's'}` : ''}`);
   }
 }
 
@@ -787,11 +851,12 @@ switch (command) {
     await audit();
     break;
   case 'flake':
-    if (rest[0] !== 'repro') {
-      console.error(`niddy flake: the subcommand is repro: npx niddy flake repro <test>.`);
+    if (rest[0] === 'repro') await flakeRepro();
+    else if (rest[0] === 'explain') await flakeExplain();
+    else {
+      console.error('niddy flake: the subcommands are repro and explain: npx niddy flake repro <test>, then npx niddy flake explain <test>.');
       process.exit(1);
     }
-    await flakeRepro();
     break;
   case 'doctor': {
     const { runDoctor } = await import('../src/doctor.ts');

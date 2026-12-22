@@ -106,6 +106,8 @@ export type NormalEvent = {
   durationMs?: number;
   /** A response or a failed request: the key of its request. */
   request?: string;
+  /** A request, response or failed request: Playwright's resource type, such as fetch or document. */
+  resourceType?: string;
   /** An action: what it landed on, as described in its key. */
   target?: string;
 };
@@ -132,7 +134,7 @@ export function describeTarget(target: { tag: string; role?: string; testId?: st
 export function normalizeEvents(file: Pick<EventsFile, 'events' | 'state'>, options: NormalizeOptions = {}): NormalRun {
   const allow = (options.headers ?? ['content-type']).map((h) => h.toLowerCase());
   const ids = new IdNames();
-  const requests = new Map<number, string>();
+  const requests = new Map<number, { key: string; resourceType: string }>();
   const headers = (all: Record<string, string>) => {
     const kept: Record<string, string> = {};
     for (const [name, value] of Object.entries(all)) if (allow.includes(name)) kept[name] = name === 'content-type' ? value.split(';')[0].trim().toLowerCase() : ids.text(value);
@@ -153,16 +155,17 @@ export function normalizeEvents(file: Pick<EventsFile, 'events' | 'state'>, opti
         break;
       case 'request': {
         const key = `${e.method} ${urlTemplate(e.url)}`;
-        requests.set(e.id, key);
-        events.push({ ...base, key: `request ${key}` });
+        requests.set(e.id, { key, resourceType: e.resourceType });
+        events.push({ ...base, key: `request ${key}`, resourceType: e.resourceType });
         break;
       }
       case 'response': {
-        const request = requests.get(e.id) ?? 'unknown request';
+        const request = requests.get(e.id)?.key ?? 'unknown request';
         events.push({
           ...base,
           key: `response ${request}`,
           request,
+          resourceType: requests.get(e.id)?.resourceType ?? 'other',
           status: e.status,
           headers: headers(e.headers),
           ...(e.bodyHash ? { bodyHash: e.bodyHash } : {}),
@@ -171,8 +174,8 @@ export function normalizeEvents(file: Pick<EventsFile, 'events' | 'state'>, opti
         break;
       }
       case 'requestfailed': {
-        const request = requests.get(e.id) ?? 'unknown request';
-        events.push({ ...base, key: `failed ${request}: ${ids.text(e.failure)}`, request });
+        const request = requests.get(e.id)?.key ?? 'unknown request';
+        events.push({ ...base, key: `failed ${request}: ${ids.text(e.failure)}`, request, resourceType: requests.get(e.id)?.resourceType ?? 'other' });
         break;
       }
       case 'console':
