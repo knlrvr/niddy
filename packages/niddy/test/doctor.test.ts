@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { importsPlaywrightTest, listProject } from '../src/doctor.ts';
+import { importsPlaywrightTest, isNiddyGlobalSetup, listProject } from '../src/doctor.ts';
 
 const cli = fileURLToPath(new URL('../bin/niddy.mjs', import.meta.url));
 const repoModules = fileURLToPath(new URL('../../../node_modules', import.meta.url));
@@ -138,6 +138,29 @@ describe('niddy doctor', () => {
     assert.match(out, /✗ 0 of 2 tests recorded/);
     assert.match(out, /adds a reel \[chromium\]: no record/);
     assert.match(out, /shows the total \[chromium\]: incomplete/);
+  });
+});
+
+describe('isNiddyGlobalSetup', () => {
+  test("niddy's global setup, from its source or its build, from this copy or another", () => {
+    const pkg = fileURLToPath(new URL('..', import.meta.url));
+    assert.ok(isNiddyGlobalSetup(path.join(pkg, 'src', 'global-setup.ts')));
+    assert.ok(isNiddyGlobalSetup(path.join(pkg, 'dist', 'global-setup.js')));
+
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-setup-'));
+    try {
+      for (const [name, dir] of [['niddy', 'installed'], ['someone-else', 'lookalike']]) {
+        fs.mkdirSync(path.join(other, dir, 'dist'), { recursive: true });
+        fs.writeFileSync(path.join(other, dir, 'package.json'), JSON.stringify({ name }));
+        fs.writeFileSync(path.join(other, dir, 'dist', 'global-setup.js'), '');
+      }
+      assert.ok(isNiddyGlobalSetup(path.join(other, 'installed', 'dist', 'global-setup.js')));
+      // The same name in another package, or another file in niddy's, isn't niddy's setup.
+      assert.equal(isNiddyGlobalSetup(path.join(other, 'lookalike', 'dist', 'global-setup.js')), false);
+      assert.equal(isNiddyGlobalSetup(path.join(pkg, 'src', 'playwright.ts')), false);
+    } finally {
+      fs.rmSync(other, { recursive: true, force: true });
+    }
   });
 });
 

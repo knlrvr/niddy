@@ -42,7 +42,8 @@ if (!top) fail(`${cwd} isn't in a git repository. Check out the code first, with
 function niddyCli(): string {
   try {
     const pkg = createRequire(path.join(cwd, 'noop.js')).resolve('niddy/package.json');
-    return path.join(path.dirname(pkg), 'bin', 'niddy.mjs');
+    const bin = (JSON.parse(fs.readFileSync(pkg, 'utf8')) as { bin: { niddy: string } }).bin.niddy;
+    return path.join(path.dirname(pkg), bin);
   } catch {
     return fileURLToPath(new URL('../../bin/niddy.mjs', import.meta.url));
   }

@@ -19,7 +19,7 @@ A Next.js storefront for a made-up tackle shop: App Router, production builds wi
 ## Run it
 
 ```sh
-npm install                       # from the repo root
+npm install                       # from the repo root (also builds niddy)
 npx playwright install chromium   # or set CHROME_PATH to an installed Chrome
 npm test -w apps/shop             # build, run the suite, check every recording and a selection
 npm run swatch -w apps/shop       # after the suite: rewrite the site's swatch from this run

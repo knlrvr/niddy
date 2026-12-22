@@ -11,7 +11,7 @@ The lab exists so every change to the recorder can be checked against ground tru
 ## Run it
 
 ```sh
-npm install                       # from the repo root
+npm install                       # from the repo root (also builds niddy)
 npx playwright install chromium   # or set CHROME_PATH to an installed Chrome
 npm test -w apps/coverage-lab     # one run with niddy's defaults; fails unless 24 of 24 match
 npm run prove -w apps/coverage-lab  # three configurations side by side
