@@ -8,6 +8,8 @@
 //   seen its tests. A renamed one runs whole under its new path, and a deleted one runs nothing.
 // - A test whose recording was incomplete runs whenever anything but docs changed: the map can't
 //   vouch for what it touched.
+// - A change a safety rule covers (dependencies, config, global CSS, assets, server code; see
+//   safety.ts) runs everything, even if the map knows the file.
 // - Tests tagged with an always-run tag (@smoke by default) run in every selection.
 // - A docs file the map doesn't know adds nothing: one matching the config's `docs` globs, or
 //   Markdown outside the project directory.
@@ -17,6 +19,10 @@
 import { mapPaths, type ChangedFile } from './changed-files.ts';
 import { defaults, matchesAny, type ResolvedConfig } from './config.ts';
 import type { CoverageMap, MapTest } from './coverage-map.ts';
+import { safetyRule, type SafetyRule } from './safety.ts';
+
+/** Why the whole suite runs: a safety rule, a file the map doesn't know, or no map at all. */
+export type RunAllReason = { rule: SafetyRule | 'not-in-map' | 'no-map'; reason: string };
 
 export type SelectedTest = {
   id: string;
@@ -28,8 +34,8 @@ export type SelectedTest = {
 };
 
 export type Selection = {
-  /** Why the whole suite must run. Empty when selection applies. */
-  runAll: string[];
+  /** Why the whole suite must run, one entry per change that forced it. Empty when selection applies. */
+  runAll: RunAllReason[];
   /** Tests from the map. */
   tests: SelectedTest[];
   /** Test files to run whole, because the map doesn't know all their tests. */
@@ -55,13 +61,25 @@ function hasTag(t: MapTest, tags: string[]): string | undefined {
   return tags.find((tag) => words.has(tag));
 }
 
-export function selectTests(map: CoverageMap, changes: ChangedFile[], config: Pick<ResolvedConfig, 'alwaysRunTags' | 'docs'> = defaults): Selection {
+export type SelectOptions = {
+  /** A changed file's text, by project path, for the rules that look inside (default: none). */
+  read?: (projectPath: string) => string | null;
+};
+
+export function selectTests(
+  map: CoverageMap,
+  changes: ChangedFile[],
+  config: Pick<ResolvedConfig, 'alwaysRunTags' | 'docs' | 'runEverything'> = defaults,
+  options: SelectOptions = {},
+): Selection {
+  const inMap = (c: ChangedFile) => mapPaths(c).some((p) => (map.files[p]?.length ?? 0) > 0);
+  const read = options.read ?? (() => null);
   const testFiles = new Set(Object.values(map.tests).map((t) => t.file));
   const reasons = new Map<string, Set<string>>();
   const add = (id: string, reason: string) => reasons.set(id, (reasons.get(id) ?? new Set()).add(reason));
   const files = new Map<string, Set<string>>();
   const addFile = (file: string, reason: string) => files.set(file, (files.get(file) ?? new Set()).add(reason));
-  const runAll: string[] = [];
+  const runAll: RunAllReason[] = [];
   // Test files this pull request renamed (old path -> new) or deleted.
   const movedTo = new Map<string, string>();
   const deleted = new Set<string>();
@@ -83,6 +101,13 @@ export function selectTests(map: CoverageMap, changes: ChangedFile[], config: Pi
       continue;
     }
 
+    const rule = safetyRule(change, { runEverything: config.runEverything, inMap, read });
+    if (rule) {
+      codeChanged = true;
+      runAll.push(rule);
+      continue;
+    }
+
     const touchedBy = paths.flatMap((p) => map.files[p] ?? []);
     if (touchedBy.length === 0) {
       const repoPaths = change.oldRepoPath ? [change.oldRepoPath, change.repoPath] : [change.repoPath];
@@ -95,7 +120,7 @@ export function selectTests(map: CoverageMap, changes: ChangedFile[], config: Pi
         continue;
       }
       codeChanged = true;
-      runAll.push(`${describe(change)} isn't in the map, so niddy can't tell which tests it affects`);
+      runAll.push({ rule: 'not-in-map', reason: `${describe(change)} isn't in the map, so niddy can't tell which tests it affects` });
       continue;
     }
     codeChanged = true;
@@ -135,7 +160,7 @@ export function formatSelection(s: Selection, changes: ChangedFile[], header: st
   out.push(`${changes.length} changed file(s):`, ...changes.map((c) => `  ${describe(c)}${ignoredWhy.has(c.path) ? `: ${ignoredWhy.get(c.path)}, adds no tests` : ''}`), '');
   if (s.runAll.length) {
     // With no map there's nothing to count the suite from.
-    out.push(s.total ? `Run all ${s.total} tests:` : 'Run every test:', ...s.runAll.map((r) => `  - ${r}`), '');
+    out.push(s.total ? `Run all ${s.total} tests:` : 'Run every test:', ...s.runAll.map((r) => `  - ${r.reason} [${r.rule}]`), '');
     return out.join('\n');
   }
   const wholeFiles = s.files.length ? `, plus ${s.files.length} whole test file(s)` : '';

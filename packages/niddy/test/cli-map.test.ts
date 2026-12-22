@@ -124,7 +124,7 @@ test('niddy select lists the tests a change touched, with reasons, and runs ever
     fs.writeFileSync(path.join(repo, 'src', 'price.ts'), 'price 2');
     const noMap = select('--base', 'HEAD');
     assert.equal(noMap.status, 0, noMap.stderr);
-    assert.match(noMap.stdout, /Run every test:\n {2}- No readable map in \.niddy\/maps/);
+    assert.match(noMap.stdout, /Run every test:\n {2}- No readable map in \.niddy\/maps.*\[no-map\]/);
 
     fs.cpSync(path.join(dir, 'runs'), path.join(repo, '.niddy', 'runs'), { recursive: true });
     assert.equal(spawnSync(process.execPath, [cli, 'record'], { cwd: repo, encoding: 'utf8' }).status, 0);

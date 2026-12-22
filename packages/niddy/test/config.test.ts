@@ -24,7 +24,7 @@ function project(files: Record<string, string>) {
 
 describe('loadConfig', () => {
   test('gives the defaults when there is no config file', async () => {
-    assert.deepEqual(await loadConfig(project({})), { alwaysRunTags: ['@smoke'], docs: [...defaultDocs], file: null });
+    assert.deepEqual(await loadConfig(project({})), { alwaysRunTags: ['@smoke'], docs: [...defaultDocs], runEverything: [], file: null });
   });
 
   test('reads niddy.config.ts, typed with defineConfig from niddy/config, over the defaults', async () => {
@@ -42,12 +42,12 @@ export default defineConfig({ alwaysRunTags: tags, docs: [...defaultDocs, 'handb
 
   test('keeps the default for any setting the file leaves out, and reads a file named with --config', async () => {
     const dir = project({ 'selection.mjs': 'export default { docs: [] };' });
-    assert.deepEqual(await loadConfig(dir, 'selection.mjs'), { alwaysRunTags: ['@smoke'], docs: [], file: path.join(dir, 'selection.mjs') });
+    assert.deepEqual(await loadConfig(dir, 'selection.mjs'), { alwaysRunTags: ['@smoke'], docs: [], runEverything: [], file: path.join(dir, 'selection.mjs') });
     await assert.rejects(loadConfig(dir, 'missing.mjs'), /No config file at/);
   });
 
   for (const [what, body, error] of [
-    ['a misspelled setting', '{ alwaysRunTag: ["@smoke"] }', /unknown setting "alwaysRunTag"\. niddy knows: alwaysRunTags, docs/],
+    ['a misspelled setting', '{ alwaysRunTag: ["@smoke"] }', /unknown setting "alwaysRunTag"\. niddy knows: alwaysRunTags, docs, runEverything/],
     ['a setting that is not a list of strings', '{ docs: "docs/**" }', /docs must be a list of strings/],
     ['a tag without @', '{ alwaysRunTags: ["smoke"] }', /"smoke" must start with @/],
     ['no default export', 'export const docs = [];', /the default export must be an object/],

@@ -85,10 +85,10 @@ describe('selectTests', () => {
   test("a file the map doesn't know runs everything, with the reason, Markdown in the project included", () => {
     const s = selectTests(map, [change('modified', 'src/money.ts'), change('added', 'src/coupon.ts'), change('modified', 'content/faq.md')]);
     assert.deepEqual(s.runAll, [
-      "src/coupon.ts (added) isn't in the map, so niddy can't tell which tests it affects",
-      "content/faq.md (modified) isn't in the map, so niddy can't tell which tests it affects",
+      { rule: 'not-in-map', reason: "src/coupon.ts (added) isn't in the map, so niddy can't tell which tests it affects" },
+      { rule: 'not-in-map', reason: "content/faq.md (modified) isn't in the map, so niddy can't tell which tests it affects" },
     ]);
-    assert.match(formatSelection(s, [], 'test'), /Run all 4 tests:\n {2}- src\/coupon\.ts \(added\) isn't in the map/);
+    assert.match(formatSelection(s, [], 'test'), /Run all 4 tests:\n {2}- src\/coupon\.ts \(added\) isn't in the map, so niddy can't tell which tests it affects \[not-in-map\]/);
   });
 
   test('docs add nothing: READMEs, docs/, and Markdown outside the project', () => {
@@ -107,8 +107,8 @@ describe('selectTests', () => {
   test('docs globs come from the config, match paths from the repo root, and a file in the map is source whatever its name', () => {
     const changes = [{ ...change('modified', 'handbook/intro.txt'), repoPath: 'apps/shop/handbook/intro.txt' }];
     assert.equal(selectTests(map, changes).runAll.length, 1);
-    assert.deepEqual(selectTests(map, changes, { alwaysRunTags: [], docs: ['apps/shop/handbook/**'] }).ignored, [{ file: 'handbook/intro.txt', reason: 'docs' }]);
-    assert.deepEqual(ids(selectTests(map, [change('modified', 'src/home.ts')], { alwaysRunTags: [], docs: ['src/**'] })), ['loads']);
+    assert.deepEqual(selectTests(map, changes, { alwaysRunTags: [], docs: ['apps/shop/handbook/**'], runEverything: [] }).ignored, [{ file: 'handbook/intro.txt', reason: 'docs' }]);
+    assert.deepEqual(ids(selectTests(map, [change('modified', 'src/home.ts')], { alwaysRunTags: [], docs: ['src/**'], runEverything: [] })), ['loads']);
   });
 
   test('a renamed file counts as docs only if both its names are', () => {
@@ -122,7 +122,7 @@ describe('selectTests', () => {
     assert.deepEqual(s.tests.find((t) => t.id === 'boots')!.reasons, ['tagged @smoke, which always runs']);
     assert.deepEqual(ids(selectTests(tagged, [change('modified', 'README.md')])), ['boots']);
     assert.deepEqual(ids(selectTests(tagged, [])), ['boots']);
-    assert.deepEqual(ids(selectTests(tagged, [], { alwaysRunTags: ['@critical'], docs: [] })), []);
+    assert.deepEqual(ids(selectTests(tagged, [], { alwaysRunTags: ['@critical'], docs: [], runEverything: [] })), []);
   });
 
   test('a map from before tags were recorded finds the tag in the title', () => {
