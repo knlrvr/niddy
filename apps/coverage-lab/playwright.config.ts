@@ -12,6 +12,8 @@ const parallel = process.env.NIDDY_LAB_PARALLEL === '1';
 
 export default defineConfig({
   testDir: 'tests',
+  // The event recording suite runs on its own: playwright.events.config.ts.
+  testIgnore: 'events/**',
   // Clears this run's records from earlier runs, so .niddy only holds the latest attempts.
   globalSetup: niddyGlobalSetup,
   // One worker keeps the default run deterministic. The parallel proof uses two, with every test

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import niddyGlobalSetup, { clearRunRecords, runNameFromEnv } from '../src/global-setup.ts';
+import niddyGlobalSetup, { clearRunRecords, pruneEventRecordings, runNameFromEnv } from '../src/global-setup.ts';
 
 const dirs: string[] = [];
 after(() => dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
@@ -51,6 +51,45 @@ describe('clearRunRecords', () => {
   });
 });
 
+describe('event recordings', () => {
+  const writeEvents = (runDir: string, name: string) => {
+    fs.mkdirSync(path.join(runDir, 'events'), { recursive: true });
+    fs.writeFileSync(path.join(runDir, 'events', name), '{}');
+  };
+
+  test("go with their records, and stay with a sibling shard's", () => {
+    const runDir = path.join(tempDir(), 'runs', 'snapshot');
+    writeRecord(runDir, 'mine.json', { index: 1, total: 2 });
+    writeRecord(runDir, 'sibling.json', { index: 2, total: 2 });
+    writeEvents(runDir, 'mine.json');
+    writeEvents(runDir, 'sibling.json');
+    writeEvents(runDir, 'orphan.json');
+
+    clearRunRecords(runDir, { index: 1, total: 2 });
+    assert.deepEqual(left(path.join(runDir, 'events')), ['sibling.json']);
+  });
+
+  test('older than the retention are deleted from every run folder, newer ones kept', () => {
+    const runs = path.join(tempDir(), 'runs');
+    const now = Date.parse('2026-12-22T12:00:00Z');
+    const day = 24 * 60 * 60 * 1000;
+    for (const [run, name, age] of [['a', 'old.json', 15], ['a', 'new.json', 13], ['b', 'old.json', 30]] as const) {
+      writeEvents(path.join(runs, run), name);
+      const time = new Date(now - age * day);
+      fs.utimesSync(path.join(runs, run, 'events', name), time, time);
+    }
+    writeRecord(path.join(runs, 'b'), 'old.json', null);
+    const time = new Date(now - 30 * day);
+    fs.utimesSync(path.join(runs, 'b', 'old.json'), time, time);
+
+    assert.equal(pruneEventRecordings(runs, 14, now), 2);
+    assert.deepEqual(left(path.join(runs, 'a', 'events')), ['new.json']);
+    assert.deepEqual(left(path.join(runs, 'b', 'events')), []);
+    // Records hold no user data, and aren't the retention's to remove.
+    assert.deepEqual(left(path.join(runs, 'b')), ['events', 'old.json']);
+  });
+});
+
 describe('niddyGlobalSetup', () => {
   test("clears only the current run's folder, in every project's output folder", () => {
     const root = tempDir();
@@ -74,6 +113,37 @@ describe('niddyGlobalSetup', () => {
     assert.deepEqual(left(path.join(root, '.niddy', 'runs', 'snapshot')), []);
     assert.deepEqual(left(path.join(root, 'custom', 'runs', 'snapshot')), []);
     assert.deepEqual(left(path.join(root, '.niddy', 'runs', 'naive')), ['b.json']);
+  });
+
+  test("prunes event recordings by the shortest retainDays of the projects sharing a folder, or 14 days", () => {
+    const root = tempDir();
+    const day = 24 * 60 * 60 * 1000;
+    const write = (outDir: string, name: string, age: number) => {
+      const dir = path.join(root, outDir, 'runs', 'kept-run', 'events');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, name), '{}');
+      const time = new Date(Date.now() - age * day);
+      fs.utimesSync(path.join(dir, name), time, time);
+    };
+    write('.niddy', 'three-days.json', 3);
+    write('.niddy', 'one-day.json', 1);
+    write('other', 'ten-days.json', 10);
+    write('other', 'twenty-days.json', 20);
+    const config = {
+      shard: null,
+      projects: [{ use: { niddyEvents: { retainDays: 7 } } }, { use: { niddyEvents: { retainDays: 2 } } }, { use: { niddyOutDir: 'other', niddyEvents: false } }],
+    };
+
+    const cwd = process.cwd();
+    try {
+      process.chdir(root);
+      niddyGlobalSetup(config as unknown as Parameters<typeof niddyGlobalSetup>[0]);
+    } finally {
+      process.chdir(cwd);
+    }
+
+    assert.deepEqual(left(path.join(root, '.niddy', 'runs', 'kept-run', 'events')), ['one-day.json']);
+    assert.deepEqual(left(path.join(root, 'other', 'runs', 'kept-run', 'events')), ['ten-days.json']);
   });
 });
 

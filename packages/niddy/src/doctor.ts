@@ -221,7 +221,7 @@ export function diagnose(listing: DoctorListing, cwd: string, run: string): Diag
   const privacy: Line[] = [];
   const mapDirs = [...new Set(chromium.map((p) => path.resolve(cwd, p.outDir, 'maps')))];
   const scan = scanForSource(cwd, outDirs, mapDirs);
-  const scanned = `${scan.records} record(s) and ${scan.maps} map(s)`;
+  const scanned = `${scan.records} record(s)${scan.events ? `, ${scan.events} event recording(s)` : ''} and ${scan.maps} map(s)`;
   if (scan.leaks.length) {
     privacy.push({
       level: 'fail',

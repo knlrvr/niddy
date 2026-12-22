@@ -111,7 +111,17 @@ describe('scanForSource', () => {
 
   test('passes clean records and maps', () => {
     const { scan } = project();
-    assert.deepEqual(scan(), { records: 2, maps: 1, leaks: [] });
+    assert.deepEqual(scan(), { records: 2, maps: 1, events: 0, leaks: [] });
+  });
+
+  test('scans event recordings too, and counts them apart from records', () => {
+    const { runDir, scan } = project();
+    fs.mkdirSync(path.join(runDir, 'events'));
+    fs.writeFileSync(path.join(runDir, 'events', 'a.json'), JSON.stringify({ events: [{ kind: 'console', text: `logged ${CART.split('\n')[3].trim()}` }] }));
+    const result = scan();
+    assert.equal(result.records, 2);
+    assert.equal(result.events, 1);
+    assert.deepEqual(result.leaks, [path.join('.niddy', 'runs', 'snapshot', 'events', 'a.json') + ': events[0].text holds a line of src/cart.ts:4']);
   });
 
   test("catches a record holding another test's file", () => {

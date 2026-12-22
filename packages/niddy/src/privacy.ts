@@ -68,7 +68,7 @@ export function withoutUrlSecrets(s: string): string {
   return s.replace(URL_PARTS, '$1$2');
 }
 
-export type PrivacyScan = { records: number; maps: number; leaks: string[] };
+export type PrivacyScan = { records: number; maps: number; events: number; leaks: string[] };
 
 /**
  * Scans the records in each `runDirs` and the maps in each `mapDirs` for source. The files they
@@ -76,10 +76,19 @@ export type PrivacyScan = { records: number; maps: number; leaks: string[] };
  */
 export function scanForSource(root: string, runDirs: string[], mapDirs: string[]): PrivacyScan {
   const docs: { name: string; value: unknown; files: string[] }[] = [];
+  let events = 0;
   for (const dir of runDirs.filter((d) => fs.existsSync(d))) {
     for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
       const value = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) as { touched?: string[]; executed?: string[]; evaluated?: string[] };
       docs.push({ name: path.join(dir, f), value, files: [...(value.touched ?? []), ...(value.executed ?? []), ...(value.evaluated ?? [])] });
+    }
+    // Event recordings hold console text and kept response bodies, so they're scanned too.
+    const eventsDir = path.join(dir, 'events');
+    if (fs.existsSync(eventsDir)) {
+      for (const f of fs.readdirSync(eventsDir).filter((f) => f.endsWith('.json'))) {
+        docs.push({ name: path.join(eventsDir, f), value: JSON.parse(fs.readFileSync(path.join(eventsDir, f), 'utf8')), files: [] });
+        events++;
+      }
     }
   }
   let maps = 0;
@@ -100,5 +109,5 @@ export function scanForSource(root: string, runDirs: string[], mapDirs: string[]
   }
   const lines = sourceLines(files);
   const leaks = docs.flatMap((d) => findSourceLeaks(d.value, lines).map((l) => `${path.relative(root, d.name)}: ${l}`));
-  return { records: docs.length - maps, maps, leaks };
+  return { records: docs.length - maps - events, maps, events, leaks };
 }
