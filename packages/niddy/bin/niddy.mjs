@@ -45,6 +45,15 @@
 //
 //   npx niddy doctor [--config <file>] [--run <name>]
 //     Checks the project's niddy setup and the last run's records. See src/doctor.ts.
+//
+//   npx niddy flake repro <test> [--project <name>] [--batch <n>] [--min <n>] [--max <n>]
+//                         [--cpu <rate>] [--latency <ms>] [--workers <n>] [--playwright-config <file>] [--json]
+//     Reruns one test (its ID, its title, or part of its title) in batches of --batch (default
+//     10), each a Playwright run of its own with event recording on, until it has --min (default
+//     10) passing and failing runs, or --max (default 100) attempts. --cpu, --latency and
+//     --workers run it under stress. Every batch goes in the flake manifest,
+//     <outDir>/flakes/<test id>.json, with its stress; batches under the same stress from earlier
+//     invocations count. See src/flake/repro.ts and src/stress.ts.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -87,6 +96,9 @@ Usage:
          [--ledger <file>] [--pr <number>] [--json]      skipped, and any failure in it, to the ledger
          [--mode shadow|selective]                       (a pull request selective mode didn't sample is skipped)
   npx niddy doctor [--config <file>] [--run <name>]      check the setup and the last run's records
+  npx niddy flake repro <test> [--project <name>]        rerun one test until it has 10 passing and 10 failing
+         [--min <n>] [--max <n>] [--batch <n>]           runs (or --max attempts, default 100), recording events
+         [--cpu <rate>] [--latency <ms>] [--workers <n>] under CPU throttling, added latency or more workers
   npx niddy help                                         show this message
 
 Recording happens in your tests: import { test, expect } from 'niddy/playwright'.
@@ -652,6 +664,115 @@ async function audit() {
   console.log(`Added to ${shown(ledger)}${classified.length ? ` and ${shown(classificationsFile)}` : ''}.`);
 }
 
+/** `niddy flake repro <test>`. */
+async function flakeRepro() {
+  const repro = await import('../src/flake/repro.ts');
+  const { checkStress, stressKey } = await import('../src/stress.ts');
+  const { listProject } = await import('../src/doctor.ts');
+  const query = rest[1];
+  if (!query || query.startsWith('--')) {
+    console.error('niddy flake repro: name the test to rerun: its ID, its title, or part of its title.');
+    process.exit(1);
+  }
+  const number = (name, fallback) => {
+    const value = flag(name);
+    if (value === undefined) return fallback;
+    const n = Number(value);
+    if (!Number.isFinite(n)) {
+      console.error(`niddy flake repro: --${name} must be a number, not "${value}".`);
+      process.exit(1);
+    }
+    return n;
+  };
+  let stress;
+  try {
+    stress = checkStress({ cpu: number('cpu'), latency: number('latency'), workers: number('workers') });
+  } catch (e) {
+    console.error(`niddy flake repro: ${e.message}`);
+    process.exit(1);
+  }
+  stress = Object.keys(stress).length ? stress : null;
+  const min = number('min', repro.MIN_RUNS);
+  const max = number('max', 100);
+  const batch = number('batch', 10);
+
+  const config = flag('playwright-config');
+  let listing;
+  try {
+    listing = listProject(process.cwd(), config);
+  } catch (e) {
+    console.error(`niddy flake repro: ${e.message}`);
+    process.exit(1);
+  }
+  const found = repro.findTests(listing.tests, query, flag('project'));
+  if (found.length !== 1) {
+    console.error(
+      found.length
+        ? `niddy flake repro: "${query}" names ${found.length} tests. Give its ID or full title, or --project:\n${found.map((t) => `  ${t.id}  [${t.project}] ${t.title}`).join('\n')}`
+        : `niddy flake repro: no test matches "${query}".`,
+    );
+    process.exit(1);
+  }
+  const test = found[0];
+  const project = listing.projects.find((p) => p.name === test.project);
+  const outDir = path.resolve(process.cwd(), project?.outDir ?? '.niddy');
+  const manifestFile = repro.manifestPath(outDir, test.id);
+  const file = path.relative(process.cwd(), test.file).split(path.sep).join('/');
+  const manifest = repro.readManifest(manifestFile) ?? {
+    schema: repro.MANIFEST_SCHEMA,
+    test: { id: test.id, file, titlePath: test.titlePath, project: test.project },
+    executions: [],
+  };
+  const { testList } = await import('../src/run.ts');
+  const listFile = path.join(outDir, 'flakes', `${test.id}.test-list.txt`);
+  fs.mkdirSync(path.dirname(listFile), { recursive: true });
+  fs.writeFileSync(listFile, `# Written by niddy flake repro.\n${testList({ tests: [{ file, titlePath: test.titlePath, project: test.project }], files: [] }, listing.rootDir, process.cwd()).join('\n')}\n`);
+
+  let cli;
+  try {
+    cli = createRequire(path.join(process.cwd(), 'noop.js')).resolve('@playwright/test/cli');
+  } catch {
+    console.error(`niddy flake repro: @playwright/test isn't installed in ${process.cwd()}.`);
+    process.exit(1);
+  }
+  const key = stressKey(stress);
+  const json = rest.includes('--json');
+  const say = (line) => !json && console.log(line);
+  say(`niddy flake repro: [${test.project}] ${test.title}, under ${key === 'none' ? 'no stress' : key}.`);
+  let sofar = repro.totals(manifest.executions, stress);
+  if (sofar.attempts) say(`Earlier batches under the same stress: ${sofar.passed} passed, ${sofar.failed} failed.`);
+  for (let n = repro.nextBatch(sofar, { min, max, batch }); n > 0; n = repro.nextBatch(sofar, { min, max, batch })) {
+    const run = repro.batchRunName(test.id, stress);
+    const startedAt = Date.now();
+    const result = spawnSync(
+      process.execPath,
+      [cli, 'test', ...(config ? ['--config', config] : []), '--test-list', listFile, '--repeat-each', String(n), '--retries', '0', ...(stress?.workers ? ['--workers', String(stress.workers)] : []), '--reporter', 'dot', ...passThrough],
+      { encoding: 'utf8', env: { ...process.env, NIDDY_RUN: run, NIDDY_EVENTS: '1', NIDDY_STRESS: JSON.stringify(stress ?? {}) }, maxBuffer: 64 * 1024 * 1024 },
+    );
+    const runDir = path.join(outDir, 'runs', run);
+    const records = fs.existsSync(runDir) ? fs.readdirSync(runDir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(runDir, f), 'utf8'))) : [];
+    const counts = repro.countOutcomes(records, manifest.test);
+    if (counts.passed + counts.failed === 0) {
+      console.error(`niddy flake repro: the batch left no records of the test in ${shown(runDir)}. Does it use niddy's fixture, and does the config's globalSetup include niddyGlobalSetup?\n${`${result.stdout}\n${result.stderr}`.trim().split('\n').slice(-20).join('\n')}`);
+      process.exit(1);
+    }
+    manifest.executions.push({ run, stress, startedAt, ...counts });
+    repro.writeManifest(manifestFile, manifest);
+    sofar = repro.totals(manifest.executions, stress);
+    say(`  batch of ${n}: ${counts.passed} passed, ${counts.failed} failed (so far ${sofar.passed} passed, ${sofar.failed} failed)`);
+  }
+  const enough = sofar.passed >= min && sofar.failed >= min;
+  if (json) {
+    console.log(JSON.stringify({ test: manifest.test, stress, ...sofar, enough, manifest: manifestFile }, null, 2));
+  } else if (enough) {
+    console.log(`Under ${key === 'none' ? 'no stress' : key}: ${sofar.passed} passed and ${sofar.failed} failed in ${sofar.executions} batches, enough to compare. Batches are listed in ${shown(manifestFile)}.`);
+  } else if (sofar.failed === 0) {
+    console.log(`It passed all ${sofar.passed} times under ${key === 'none' ? 'no stress' : key}. Try stress (--cpu 4, --latency 200, --workers 4) or a higher --max.`);
+  } else {
+    console.log(`Under ${key === 'none' ? 'no stress' : key}: ${sofar.passed} passed and ${sofar.failed} failed in ${sofar.attempts} attempts, short of ${min} on each side. Run it again to add batches, or raise --max.`);
+  }
+}
+
 switch (command) {
   case 'map':
     map();
@@ -664,6 +785,13 @@ switch (command) {
     break;
   case 'audit':
     await audit();
+    break;
+  case 'flake':
+    if (rest[0] !== 'repro') {
+      console.error(`niddy flake: the subcommand is repro: npx niddy flake repro <test>.`);
+      process.exit(1);
+    }
+    await flakeRepro();
     break;
   case 'doctor': {
     const { runDoctor } = await import('../src/doctor.ts');

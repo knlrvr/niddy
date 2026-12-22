@@ -5,8 +5,9 @@
   "description": "Twenty scenarios with known answers. Proves niddy's recorder catches every file each test ran.",
   "scripts": {
     "build": "vite build",
-    "test": "vite build && playwright test && node scripts/check.mjs && npm run events:check",
+    "test": "vite build && playwright test && node scripts/check.mjs && npm run events:check && npm run repro:check",
     "events:check": "NIDDY_RUN=events playwright test -c playwright.events.config.ts && node scripts/check-events.mjs",
+    "repro:check": "node scripts/check-repro.mjs",
     "prove": "vite build && rm -rf .niddy && (NIDDY_MODE=naive playwright test; NIDDY_RUN=keep-render-document NIDDY_KEEP_RENDER_DOCUMENT=1 playwright test; playwright test; true) && node scripts/check.mjs --compare",
     "prove:parallel": "vite build && node scripts/prove-parallel.mjs",
     "compare:render-document": "node scripts/render-document.mjs"
