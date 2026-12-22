@@ -31,7 +31,7 @@
         </nav>
         <a class="button button-outline header-cta" href="/docs.html">Quickstart</a>
       </div>
-      <p class="ticker"><span class="dot" aria-hidden="true"></span><span>Prototype · Recording and selection work today</span><span class="ticker-more">· Checked against 44 injected bugs; audit reports are next</span></p>
+      <p class="ticker"><span class="dot" aria-hidden="true"></span><span>Prototype · Recording, selection and the audit work today</span><span class="ticker-more">· Checked against 44 injected bugs; the GitHub Action is next</span></p>
     </header>
 
     <main id="main" class="frame">
@@ -236,7 +236,8 @@
           <li class="is-done"><p><strong>Shadow mode first</strong>: a new repo starts in shadow mode, where <code>niddy select --run</code> shows the selection but runs everything. Selective mode runs the selection, except on a share of pull requests (10% by default) picked for audit by a hash of their number, which run the whole suite. Every merge to main is audited.</p></li>
           <li class="is-done"><p><strong>Time saved</strong>: the test time a selection skips, from the skipped tests' durations, and an estimate of the wall-clock time that is, held back until the ledger has 10 timed full runs.</p></li>
           <li class="is-done"><p><strong>The pull request report</strong>: <code>npx niddy select --report report.md</code> writes Markdown for a pull request comment: the selected tests and why, the skipped ones, time saved, the audit's raw misses with their upper bound, the fallback rate, and any known-flaky test in the selection.</p></li>
-          <li class="is-next"><p><strong>An HTML report</strong> with the same content, as one static file.</p></li>
+          <li class="is-done"><p><strong>An HTML report</strong>: name the report <code>.html</code> for the same content as one self-contained page, with no scripts or links out, so it opens offline.</p></li>
+          <li class="is-next"><p><strong>A GitHub Action</strong> that records the map on main, selects and reports on pull requests, and keeps the audit ledger.</p></li>
           <li class="is-later"><p><strong>Flake explanations</strong>, once selection is in real use.</p></li>
         </ul>
       </section>

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>niddy: 3 of 7 tests selected, plus 1 whole test file</title>
+<style>
+:root { color-scheme: light dark; --fg: #1d232a; --muted: #5b6672; --line: #d8dee4; --bg: #ffffff; --band: #f4f6f8; --accent: #2f6f8f; }
+@media (prefers-color-scheme: dark) { :root { --fg: #e6e9ec; --muted: #9aa5b1; --line: #2f3a45; --bg: #12171c; --band: #1a2128; --accent: #7fb8d4; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 64rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+h1 { font-size: 1.6rem; margin: 0 0 0.5rem; }
+h2 { font-size: 1.15rem; margin: 2rem 0 0.75rem; }
+p { margin: 0 0 1rem; }
+.plan { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: 0.45rem 0.75rem; border-bottom: 1px solid var(--line); }
+.summary th { width: 11rem; color: var(--muted); font-weight: 600; }
+thead th { background: var(--band); }
+code { font: 0.9em/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.project, .whole { color: var(--muted); }
+ul { padding-left: 1.25rem; margin: 0; }
+li { margin: 0.2rem 0; }
+details summary { cursor: pointer; color: var(--accent); }
+details ul { margin-top: 0.5rem; }
+footer { margin-top: 3rem; color: var(--muted); font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>niddy: 3 of 7 tests selected, plus 1 whole test file</h1>
+<p class="plan">Selective mode: pull request #3 isn&#39;t in the 10% sampled for audit, so the selection runs.</p>
+<table class="summary">
+<tbody>
+<tr><th scope="row">Skipped</th><td>3 tests</td></tr>
+<tr><th scope="row">Test time</th><td>1.5 s of 4.1 s avoided</td></tr>
+<tr><th scope="row">Wall-clock</th><td>about 405 ms, from 12 timed full runs</td></tr>
+<tr><th scope="row">Audit</th><td>1 raw miss across 4 audits where niddy would have skipped tests (95% upper bound on the miss rate: 75.1%)</td></tr>
+<tr><th scope="row">Misses by label</th><td>0 likely flaky, 1 likely regression, 0 unclear</td></tr>
+<tr><th scope="row">Fallback</th><td>the whole suite in 1 of 5 audits (20.0%): dependencies 1</td></tr>
+</tbody>
+</table>
+<h2>Known flaky in this selection</h2>
+<ul>
+<li><code>tests/cart.spec.ts</code> › adds a reel <span class="project">[chromium]</span>: didn&#39;t pass cleanly in 2 of 4 main runs</li>
+</ul>
+<h2>Selected (3 tests, 1 whole file)</h2>
+<table>
+<thead><tr><th scope="col">Test</th><th scope="col">Why</th></tr></thead>
+<tbody>
+<tr><td><code>tests/search.spec.ts</code> <span class="whole">(whole file)</span></td><td>the test file changed</td></tr>
+<tr><td><code>tests/auth.setup.ts</code> › sign in <span class="project">[setup]</span></td><td>a setup project the selected tests depend on</td></tr>
+<tr><td><code>tests/cart.spec.ts</code> › adds a reel <span class="project">[chromium]</span></td><td>touched src/lib/money.ts (modified)<br>touched src/cart.ts (modified)</td></tr>
+<tr><td><code>tests/home.spec.ts</code> › shows the headline @smoke <span class="project">[chromium]</span></td><td>tagged @smoke, which always runs</td></tr>
+</tbody>
+</table>
+<h2>Skipped (3)</h2>
+<details><summary>The tests no changed file reaches</summary>
+<ul>
+<li><code>tests/cart.spec.ts</code> › shows the total <span class="project">[chromium]</span></li>
+<li><code>tests/faq.spec.ts</code> › opens an answer <span class="project">[chromium]</span></li>
+<li><code>tests/odd `name`.spec.ts</code> › price | with
+tax <span class="project">[chromium]</span></li>
+</ul>
+</details>
+<footer>Written by niddy select --report.</footer>
+</main>
+</body>
+</html>

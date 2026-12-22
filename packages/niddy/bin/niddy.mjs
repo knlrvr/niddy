@@ -27,9 +27,10 @@
 //     mode) the whole suite runs instead; in selective mode the selection runs, except on a pull
 //     request (--pr, NIDDY_PR_NUMBER or GitHub's event) sampled for audit. See src/sampling.ts.
 //
-//     With --report <file>, also writes the pull request report in Markdown: the selected tests and
-//     why, the skipped ones, time saved, the audit's result from the ledger, and known-flaky tests
-//     in the selection. See src/report.ts.
+//     With --report <file>, also writes the pull request report: the selected tests and why, the
+//     skipped ones, time saved, the audit's result from the ledger, and known-flaky tests in the
+//     selection. A file ending in .html gets one self-contained page; any other, Markdown. Give
+//     --report more than once for both. See src/report.ts.
 //
 //   npx niddy audit --base <branch> [--run <name>] [--dir <path>] [--ledger <file>] [--classifications <file>]
 //                   [--pr <number>] [--mode shadow|selective] [--json]
@@ -77,7 +78,8 @@ Usage:
          [--run [-- <playwright args>]]                  and run them with Playwright, exiting with its code
          [--mode shadow|selective] [--pr <number>]       shadow (the default) runs everything; selective runs
                                                          the selection, or everything on a sampled pull request
-         [--report <file>]                               write the pull request report, in Markdown
+         [--report <file>]...                            write the pull request report: HTML for a .html file,
+                                                         Markdown otherwise
          [--config <file>]                               settings (default: niddy.config.ts here)
          [--playwright-config <file>]                    the Playwright config to list and run the suite with
   npx niddy audit --base <branch> [--run <name>]         after a full run: log what selection would have
@@ -462,7 +464,7 @@ async function select() {
   try {
     audited = readLedger(ledgerPath());
     wall = wallClockRatio(audited.entries);
-    if (flag('report')) labels = readLedger(classificationsPath()).entries;
+    if (flags('report').length) labels = readLedger(classificationsPath()).entries;
   } catch (e) {
     if (!(e instanceof LedgerError)) throw e;
     ledgerNote = `niddy select: can't use the audit ledger for a wall-clock estimate: ${e.message}`;
@@ -484,8 +486,8 @@ async function select() {
     if (time) for (const line of timeSavedLines(shadow ? 'Selective mode would avoid' : 'Test time avoided:', time.avoidedMs, time.totalMs, wall)) console.log(line);
   }
   if (ledgerNote) console.error(ledgerNote);
-  if (flag('report')) {
-    const { pullRequestReport } = await import('../src/report.ts');
+  if (flags('report').length) {
+    const { htmlReport, pullRequestReport } = await import('../src/report.ts');
     const { knownFlaky, missCounts } = await import('../src/classify.ts');
     const { auditStats } = await import('../src/confidence.ts');
     const { lineHash } = await import('../src/audit.ts');
@@ -495,7 +497,7 @@ async function select() {
           const f = knownFlaky(audited.entries, t.id);
           return f ? [{ ...t, ...f }] : [];
         });
-    const markdown = pullRequestReport({
+    const input = {
       selection,
       map: found.found ? found.map : null,
       plan,
@@ -504,11 +506,15 @@ async function select() {
       counts: missCounts(audited.lines, audited.entries, labels, lineHash),
       stats: auditStats(audited.entries),
       flaky,
-    });
-    const out = path.resolve(flag('report'));
-    fs.mkdirSync(path.dirname(out), { recursive: true });
-    fs.writeFileSync(out, markdown);
-    if (!rest.includes('--json')) console.log(`Wrote the pull request report to ${shown(out)}.`);
+    };
+    // One file per --report: HTML for a name ending in .html, Markdown otherwise.
+    for (const file of flags('report')) {
+      const out = path.resolve(file);
+      const asHtml = /\.html?$/i.test(out);
+      fs.mkdirSync(path.dirname(out), { recursive: true });
+      fs.writeFileSync(out, asHtml ? htmlReport(input) : pullRequestReport(input));
+      if (!rest.includes('--json')) console.log(`Wrote the pull request report to ${shown(out)}${asHtml ? ', as one HTML page' : ''}.`);
+    }
   }
   if (rest.includes('--run')) process.exitCode = await runSelection(selection, found, plan);
 }

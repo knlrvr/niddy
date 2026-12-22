@@ -426,7 +426,7 @@ test('niddy audit adds a line per audit to the ledger and never changes one alre
     // The pull request report, from the same selection and the ledger: the ten timed lines
     // above copied the fallback audit, so 3 of 14 audits would have skipped tests.
     const reportFile = path.join(repo, 'report', 'niddy.md');
-    const reported = spawnSync(process.execPath, [cli, 'select', '--base', 'HEAD', '--mode', 'selective', '--pr', String(unsampledPullRequest), '--report', 'report/niddy.md'], { cwd: repo, encoding: 'utf8', env: quietEnv });
+    const reported = spawnSync(process.execPath, [cli, 'select', '--base', 'HEAD', '--mode', 'selective', '--pr', String(unsampledPullRequest), '--report', 'report/niddy.md', '--report', 'report/niddy.html'], { cwd: repo, encoding: 'utf8', env: quietEnv });
     assert.equal(reported.status, 0, reported.stderr);
     assert.match(reported.stdout, /Wrote the pull request report to report\/niddy\.md\./, reported.stderr);
     const report = fs.readFileSync(reportFile, 'utf8');
@@ -437,6 +437,12 @@ test('niddy audit adds a line per audit to the ledger and never changes one alre
     assert.match(report, /\| Fallback \| the whole suite in 11 of 14 audits \(78\.6%\): dependencies 11 \|/);
     assert.match(report, /\| `tests\/cart\.spec\.ts` › adds a reel \| touched src\/price\.ts \(modified\) \|/);
     assert.match(report, /### Skipped \(1\)[\s\S]*- `tests\/cart\.spec\.ts` › shows the total/);
+    // The same report as one HTML page, from the second --report.
+    assert.match(reported.stdout, /Wrote the pull request report to report\/niddy\.html, as one HTML page\./);
+    const page = fs.readFileSync(path.join(repo, 'report', 'niddy.html'), 'utf8');
+    assert.match(page, /^<!DOCTYPE html>/);
+    assert.match(page, /<h1>niddy: 1 of 2 tests selected<\/h1>/);
+    assert.match(page, /<th scope="row">Audit<\/th><td>2 raw misses across 3 audits where niddy would have skipped tests \(95% upper bound on the miss rate: 98\.3%\)<\/td>/);
 
     // In selective mode, a pull request that wasn't sampled ran only its selection: nothing to audit.
     const before = fs.readFileSync(ledger, 'utf8');
