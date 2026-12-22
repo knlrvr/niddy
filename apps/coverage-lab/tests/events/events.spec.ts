@@ -18,8 +18,10 @@ test.describe('with events on', () => {
     await expect(page.locator('#greeting')).toHaveText('Hello, Jane');
     await page.locator('#password').fill('typed-secret-000');
     await page.locator('#password').press('Enter');
-    await page.getByTestId('checkout').click();
-    await expect(page.locator('#flags')).toHaveText('checkout: v2');
+    await test.step('check out', async () => {
+      await page.getByTestId('checkout').click();
+      await expect(page.locator('#flags')).toHaveText('checkout: v2');
+    });
     const error = page.waitForEvent('pageerror');
     await page.locator('#break').click();
     await error;

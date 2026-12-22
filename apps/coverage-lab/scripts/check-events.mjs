@@ -6,11 +6,13 @@
 //   - cookies and storage are named with the right start, end and changed flags;
 //   - none of the planted secrets, nor the email address, appears anywhere in the run's files;
 //   - the test with events off has no events file;
-//   - normalized, the recording's events have the keys Explain lines runs up by;
+//   - normalized, the recording's events have the keys Explain lines runs up by, and the
+//     test.step around the checkout opens a window with the click in the next;
 //   - no file holds source code.
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { splitWindows } from '../../../packages/niddy/src/flake/align.ts';
 import { normalizeEvents } from '../../../packages/niddy/src/flake/normalize.ts';
 import { scanForSource } from '../../../packages/niddy/src/privacy.ts';
 
@@ -72,7 +74,13 @@ else {
   check(key('session', 'lab-tab')?.end === true, `lab-tab: ${JSON.stringify(key('session', 'lab-tab'))}`);
   check(file.errors.length === 0, `recording errors: ${file.errors.join(' | ')}`);
 
-  const keys = normalizeEvents(file).events.map((e) => e.key);
+  const steps = of('step').map((e) => `${e.phase} ${e.title}`);
+  check(JSON.stringify(steps) === JSON.stringify(['begin check out', 'end check out']), `test.step events: ${JSON.stringify(steps)}`);
+  const normal = normalizeEvents(file).events;
+  const keys = normal.map((e) => e.key);
+  const openers = splitWindows(normal).map((w) => w.opener);
+  const stepAt = openers.indexOf('step "check out"');
+  check(stepAt > 0 && openers[stepAt + 1] === 'click button "Check out" [testid=checkout]', `windows open at ${JSON.stringify(openers)}`);
   for (const key of [
     'navigate http://localhost:4173/events.html',
     'request GET http://localhost:4173/api/session.json?token',

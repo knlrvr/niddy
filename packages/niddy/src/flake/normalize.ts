@@ -181,6 +181,9 @@ export function normalizeEvents(file: Pick<EventsFile, 'events' | 'state'>, opti
       case 'pageerror':
         events.push({ ...base, key: `page error ${e.name}: ${ids.text(e.message)}` });
         break;
+      case 'step':
+        events.push({ ...base, key: `${e.phase === 'begin' ? 'step' : 'end of step'} ${JSON.stringify(ids.text(e.title))}` });
+        break;
       case 'action': {
         const target = describeTarget(e.target, ids);
         events.push({ ...base, key: `${e.type}${e.key ? ` ${e.key}` : ''} ${target}`, target });

@@ -30,7 +30,7 @@ export const EVENTS_SCHEMA = 1;
 export const REDACTION_RULES = 1;
 
 /** Where a piece of text came from, for `redact.text`. */
-export type TextSource = 'console' | 'error' | 'action' | 'storage-key' | 'cookie-name';
+export type TextSource = 'console' | 'error' | 'action' | 'step' | 'storage-key' | 'cookie-name';
 
 export type NiddyEventOptions = {
   /** Header names (any case) whose values are kept, on requests and responses. Default: content-type, content-length, cache-control. */
@@ -186,7 +186,9 @@ export type RecordedEvent =
   | { t: number; kind: 'requestfailed'; page: number | null; id: number; failure: string }
   | { t: number; kind: 'console'; page: number | null; level: string; text: string }
   | { t: number; kind: 'pageerror'; page: number | null; name: string; message: string; stack: string[] }
-  | { t: number; kind: 'action'; page: number; type: string; target: ActionTarget; key?: string; trusted?: false };
+  | { t: number; kind: 'action'; page: number; type: string; target: ActionTarget; key?: string; trusted?: false }
+  /** A test.step starting or ending. Only steps of niddy's own `test` are seen. */
+  | { t: number; kind: 'step'; page: null; title: string; phase: 'begin' | 'end' };
 
 export type StateEntry = {
   /** True if it was there at the start, false if not, null if niddy couldn't look. */
@@ -583,6 +585,11 @@ export class EventRecorder {
         // Redirects and aborted requests have no body to read.
       }),
     );
+  }
+
+  /** Notes a test.step starting or ending. */
+  step(title: string, phase: 'begin' | 'end') {
+    this.push({ t: this.now(), kind: 'step', page: null, title: this.text(title, 'step'), phase });
   }
 
   /** Reads the end state and returns the events file. */
