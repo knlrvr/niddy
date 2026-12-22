@@ -7,7 +7,8 @@
 //   - run again under the same stress, it adds no batch, as it already has enough;
 //   - run under other stress, it starts counting from zero;
 //   - `niddy flake explain` compares exactly the runs repro collected under the setting it picks,
-//     and labels nothing about a coin flip strong.
+//     labels nothing about a coin flip strong, writes an HTML report calling nothing an
+//     explanation, and `flake clusters` clusters nothing.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -63,6 +64,12 @@ check(explained.passed === first.passed && explained.failed === first.failed, `e
 check(explained.executions === first.executions && explained.skipped.length === 0, `explain used ${explained.executions} batches and left out ${explained.skipped.length} attempts`);
 check(explained.reference.length >= 1 && explained.reference[0].label === 'w0 start', `explain's reference windows: ${JSON.stringify(explained.reference)}`);
 check(explained.hypotheses.every((h) => h.confidence !== 'strong'), `a coin flip has no strong explanation: ${explained.hypotheses.map((h) => `${h.lead.text} [${h.confidence}]`).join('; ') || 'none'}`);
+const htmlFile = path.join(root, '.niddy', 'flakes', 'coin.html');
+execFileSync(process.execPath, [niddy, 'flake', 'explain', 'a coin flip', '--setting', 'cpu2-latency80', '--html', htmlFile], { cwd: root, encoding: 'utf8' });
+const html = fs.readFileSync(htmlFile, 'utf8');
+check(html.startsWith('<!DOCTYPE html>') && !/<script|root cause/i.test(html) && /No explanation has enough evidence yet|Nothing is more common/.test(html), `explain --html wrote: ${html.slice(0, 300)}`);
+const clusters = JSON.parse(execFileSync(process.execPath, [niddy, 'flake', 'clusters', '--json'], { cwd: root, encoding: 'utf8' }));
+check(clusters.tests >= 1 && clusters.clusters.length === 0 && clusters.errors.length === 0, `flake clusters put a coin flip in a cluster: ${JSON.stringify(clusters)}`);
 
 if (problems.length) {
   console.error(`Repro check failed:\n${problems.map((p) => `  - ${p}`).join('\n')}`);

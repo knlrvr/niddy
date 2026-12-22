@@ -46,6 +46,8 @@ export type Fact = {
   window: number;
   /** The indexes, into the alignment's runs, of the runs it's true of. */
   runs: Set<number>;
+  /** The events it's about, by global name (globalNames) or, for presence, `id <aligned id>`: for a report to point at. */
+  about?: string[];
 };
 
 /** Responses to these are the app talking to its server; anything else is a static file. */
@@ -59,7 +61,7 @@ export function describe(key: string): string {
 }
 
 /** Every event of a run by its global name: key and occurrence in the whole run. */
-function byGlobalName(events: readonly AlignedEvent[]): Map<string, AlignedEvent> {
+export function globalNames(events: readonly AlignedEvent[]): Map<string, AlignedEvent> {
   const named = new Map<string, AlignedEvent>();
   const seen = new Map<string, number>();
   for (const e of events) {
@@ -84,17 +86,17 @@ const endOf = (run: Alignment['runs'][number]) => Math.max(run.durationMs, ...ru
 export function extractFacts(alignment: Alignment): Fact[] {
   const { runs } = alignment;
   const facts = new Map<string, Fact>();
-  const add = (id: string, kind: FactKind, text: string, window: number | null, run: number) => {
+  const add = (id: string, kind: FactKind, text: string, window: number | null, run: number, about: string[] = []) => {
     let fact = facts.get(id);
     if (!fact) {
-      fact = { id, kind, text, window: window ?? alignment.reference.length, runs: new Set() };
+      fact = { id, kind, text, window: window ?? alignment.reference.length, runs: new Set(), about };
       facts.set(id, fact);
     }
     fact.window = Math.min(fact.window, window ?? alignment.reference.length);
     fact.runs.add(run);
   };
   const passing = runs.map((r, i) => (r.outcome === 'passed' ? i : -1)).filter((i) => i >= 0);
-  const named = runs.map((r) => byGlobalName(r.aligned));
+  const named = runs.map((r) => globalNames(r.aligned));
 
   // Presence: every aligned event, and the absence of one most passing runs have, in a run that
   // went on long enough to have it: an event a failing run never reached isn't missing, the run
@@ -110,12 +112,12 @@ export function extractFacts(alignment: Alignment): Fact[] {
     }
   });
   for (const [id, entry] of presentIn) {
-    for (const i of entry.runs) add(`present ${id}`, 'presence', `${describe(entry.key)} happened`, entry.window, i);
+    for (const i of entry.runs) add(`present ${id}`, 'presence', `${describe(entry.key)} happened`, entry.window, i, [`id ${id}`]);
     const inPassing = entry.runs.filter((i) => runs[i].outcome === 'passed').length;
     if (passing.length && inPassing / passing.length >= 0.5) {
       const typical = median(entry.t);
       runs.forEach((run, i) => {
-        if (!entry.runs.includes(i) && endOf(run) > typical) add(`absent ${id}`, 'presence', `no ${describe(entry.key)}`, entry.window, i);
+        if (!entry.runs.includes(i) && endOf(run) > typical) add(`absent ${id}`, 'presence', `no ${describe(entry.key)}`, entry.window, i, [`id ${id}`]);
       });
     }
   }
@@ -126,14 +128,14 @@ export function extractFacts(alignment: Alignment): Fact[] {
     for (const e of run.aligned) {
       if (e.kind === 'response' && DATA.has(e.resourceType ?? '')) {
         const name = [...named[i]].find(([, x]) => x === e)![0];
-        add(`status ${name} ${e.status}`, 'value', `${describe(name)} was ${e.status}`, e.window, i);
-        if (e.bodyHash) add(`body ${name} ${e.bodyHash}`, 'value', `${describe(name)} had body ${e.bodyHash.slice(0, 8)}`, e.window, i);
+        add(`status ${name} ${e.status}`, 'value', `${describe(name)} was ${e.status}`, e.window, i, [name]);
+        if (e.bodyHash) add(`body ${name} ${e.bodyHash}`, 'value', `${describe(name)} had body ${e.bodyHash.slice(0, 8)}`, e.window, i, [name]);
       }
       if (e.kind === 'action') {
         const type = e.key.split(' ')[0];
         const n = (actionCounts.get(type) ?? 0) + 1;
         actionCounts.set(type, n);
-        add(`target ${type} ${n} ${e.target}`, 'value', `the ${ordinal(n)} ${type} landed on ${e.target}`, e.window, i);
+        add(`target ${type} ${n} ${e.target}`, 'value', `the ${ordinal(n)} ${type} landed on ${e.target}`, e.window, i, [`id ${e.id}`]);
       }
     }
   });
@@ -154,7 +156,7 @@ export function extractFacts(alignment: Alignment): Fact[] {
         if (eA.t === eB.t) continue;
         const [first, second] = eA.t < eB.t ? [nameA, nameB] : [nameB, nameA];
         const windows = [eA.window, eB.window].filter((w): w is number => w !== null);
-        add(`order ${first} < ${second}`, 'order', `${describe(first)} before ${describe(second)}`, windows.length ? Math.min(...windows) : null, i);
+        add(`order ${first} < ${second}`, 'order', `${describe(first)} before ${describe(second)}`, windows.length ? Math.min(...windows) : null, i, [first, second]);
       }
     }
   });
@@ -178,13 +180,13 @@ export function extractFacts(alignment: Alignment): Fact[] {
     for (const e of named[i].values()) {
       if (e.kind !== 'response' || e.durationMs === undefined || !DATA.has(e.resourceType ?? '')) continue;
       const passed = durations.get(e.request!);
-      if (passed && passed.length >= 3 && e.durationMs > percentile(passed, 0.95)) add(`slow ${e.request}`, 'timing', `${describe(e.request!)} slower than in passing runs`, e.window, i);
+      if (passed && passed.length >= 3 && e.durationMs > percentile(passed, 0.95)) add(`slow ${e.request}`, 'timing', `${describe(e.request!)} slower than in passing runs`, e.window, i, [`request ${e.request}`, `response ${e.request}`]);
     }
     const end = endOf(run);
     for (const request of pending.filter((p) => !answered.has(p))) {
       const key = request.key.slice('request '.length);
       const passed = durations.get(key);
-      if (passed && passed.length >= 3 && end - request.t > percentile(passed, 0.95)) add(`slow ${key}`, 'timing', `${describe(key)} slower than in passing runs`, request.window, i);
+      if (passed && passed.length >= 3 && end - request.t > percentile(passed, 0.95)) add(`slow ${key}`, 'timing', `${describe(key)} slower than in passing runs`, request.window, i, [`request ${key}`, `response ${key}`]);
     }
   });
 

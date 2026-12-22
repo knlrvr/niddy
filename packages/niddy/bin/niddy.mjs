@@ -56,9 +56,15 @@
 //     invocations count. --whole-file runs the test's whole file, for a flake that depends on the
 //     tests before it, and still counts only the test. See src/flake/repro.ts and src/stress.ts.
 //
-//   npx niddy flake explain <test> [--setting <key>] [--dir <path>] [--top <n>] [--json]
+//   npx niddy flake explain <test> [--setting <key>] [--dir <path>] [--top <n>] [--html <file>] [--json]
 //     Compares the passing and failing runs repro collected, under one setting (default: the one
-//     with the most runs on its smaller side), and ranks what tells them apart. See src/flake/.
+//     with the most runs on its smaller side): environments first, then what tells them apart,
+//     each labelled by how strong the evidence is. --html writes a failing run beside a passing one.
+//     See src/flake/.
+//
+//   npx niddy flake clusters [--dir <path>] [--json]
+//     Explains every test with a flake manifest and groups those whose most likely explanation
+//     reads the same, ranked by tests affected times their failure rate.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -106,6 +112,8 @@ Usage:
          [--cpu <rate>] [--latency <ms>] [--workers <n>] under CPU throttling, added latency or more workers
          [--whole-file]                                  with the tests before it in its file
   npx niddy flake explain <test> [--setting <key>]       what tells its failing runs from its passing ones
+         [--html <file>]                                 with a failing run beside a passing one
+  npx niddy flake clusters                               flaky tests grouped by their most likely explanation
   npx niddy help                                         show this message
 
 Recording happens in your tests: import { test, expect } from 'niddy/playwright'.
@@ -818,16 +826,18 @@ async function flakeExplain() {
     return;
   }
   const t = result.test;
+  const report = await import('../src/flake/report.ts');
+  const htmlFile = flag('html');
+  if (htmlFile) {
+    fs.mkdirSync(path.dirname(path.resolve(htmlFile)), { recursive: true });
+    fs.writeFileSync(htmlFile, report.explanationHtml(result, { top }));
+  }
   console.log(`niddy flake explain: ${t.project ? `[${t.project}] ` : ''}${t.titlePath.join(' › ')}`);
-  console.log(`Compared ${result.failed} failing and ${result.passed} passing runs from ${result.executions} batch${result.executions === 1 ? '' : 'es'}, under ${result.setting}.`);
+  console.log(`Compared ${result.failed} failing and ${result.passed} passing runs from ${result.executions} batch${result.executions === 1 ? '' : 'es'}, under ${result.setting === 'none' ? 'no stress' : result.setting}.`);
   if (result.settings.length > 1) console.log(`Other settings: ${result.settings.filter((s) => s.key !== result.setting).map((s) => `${s.key} (${s.failed} failed, ${s.passed} passed)`).join(', ')}. Pick one with --setting.`);
   if (result.skipped.length) console.log(`Left out: ${result.skipped.length} attempt(s), such as ${result.skipped[0]}.`);
   if (!result.failed || !result.passed) {
     console.log(`\nThere's nothing to compare without both passing and failing runs. Collect more: npx niddy flake repro "${query}".`);
-    return;
-  }
-  if (!result.hypotheses.length) {
-    console.log('\nNothing is more common in the failing runs than in the passing ones.');
     return;
   }
   // Environments first: an app-level fact means little if every failure ran in one time zone.
@@ -835,12 +845,57 @@ async function flakeExplain() {
   if (result.environmentLeads) console.log(`Environment: failures cluster on one: ${result.hypotheses[0].lead.text}. Facts about the app below may follow from it.`);
   else if (varying.length) console.log(`Environment: ${varying.join(', ')} varied, and no value of them tells failing runs from passing ones.`);
   else console.log('Environment: the same in every run.');
-  console.log('');
-  for (const [i, h] of result.hypotheses.slice(0, top).entries()) {
-    console.log(`${i + 1}. ${h.lead.text} [${h.confidence}]`);
-    console.log(`   in ${h.failing.with} of ${h.failing.of} failing runs and ${h.passing.with} of ${h.passing.of} passing runs${h.facts.length > 1 ? `, with ${h.facts.length - 1} linked fact${h.facts.length === 2 ? '' : 's'}` : ''}; q = ${h.q.toPrecision(2)}, holds in ${h.executionsHolding} of ${result.executions} batch${result.executions === 1 ? '' : 'es'}`);
-    if (h.confidence !== 'strong' && h.missing.length) console.log(`   needs: ${h.missing.join('; ')}`);
+  console.log(`\n${report.headline(result)}`);
+  const line = (h) => `${report.evidence(h)} q = ${h.q.toPrecision(2)}; holds in ${h.executionsHolding} of ${result.executions} batch${result.executions === 1 ? '' : 'es'}${h.facts.length > 1 ? `; ${h.facts.length - 1} linked fact${h.facts.length === 2 ? '' : 's'}` : ''}.`;
+  const [lead, ...others] = result.hypotheses.slice(0, top);
+  if (lead) {
+    console.log(line(lead));
+    if (lead.confidence !== 'strong' && lead.missing.length) console.log(`Missing for a strong label: ${lead.missing.join('; ')}.`);
   }
+  if (others.length) {
+    console.log('\nOther hypotheses:');
+    for (const [i, h] of others.entries()) {
+      console.log(`${i + 2}. ${h.lead.text} [${h.confidence}]`);
+      console.log(`   ${line(h)}`);
+    }
+  }
+  if (htmlFile) console.log(`\nA failing run beside a passing one: ${shown(path.resolve(htmlFile))}.`);
+}
+
+/** `niddy flake clusters`: tests whose most likely explanation reads the same. */
+async function flakeClusters() {
+  const repro = await import('../src/flake/repro.ts');
+  const { explain } = await import('../src/flake/explain.ts');
+  const report = await import('../src/flake/report.ts');
+  const outDir = path.resolve(flag('dir', '.niddy'));
+  const manifests = repro.readManifests(outDir);
+  const results = [];
+  const failed = [];
+  for (const manifest of manifests) {
+    try {
+      results.push(explain(outDir, manifest));
+    } catch (e) {
+      failed.push(`${manifest.test.titlePath.join(' › ')}: ${e.message}`);
+    }
+  }
+  const clusters = report.clusterTests(results);
+  if (rest.includes('--json')) {
+    console.log(JSON.stringify({ tests: results.length, clusters, unexplained: results.filter((r) => !report.isExplanation(r.hypotheses[0])).map((r) => r.test.id), errors: failed }, null, 2));
+    return;
+  }
+  if (!manifests.length) {
+    console.log(`niddy flake clusters: no flake manifests in ${shown(path.join(outDir, 'flakes'))}. Collect runs first: npx niddy flake repro <test>.`);
+    return;
+  }
+  console.log(`niddy flake clusters: ${results.length} test${results.length === 1 ? '' : 's'} with runs, ${clusters.reduce((n, c) => n + c.tests.length, 0)} with an explanation, in ${clusters.length} cluster${clusters.length === 1 ? '' : 's'}.`);
+  for (const [i, c] of clusters.entries()) {
+    console.log(`\n${i + 1}. ${c.signature}`);
+    console.log(`   ${c.tests.length} test${c.tests.length === 1 ? '' : 's'}, failing in ${Math.round((c.score / c.tests.length) * 100)}% of runs on average:`);
+    for (const test of c.tests) console.log(`   - ${test.title} (${Math.round(test.failureRate * 100)}%, ${test.confidence})`);
+  }
+  const unexplained = results.filter((r) => !report.isExplanation(r.hypotheses[0]));
+  if (unexplained.length) console.log(`\nNo explanation with enough evidence yet: ${unexplained.map((r) => r.test.titlePath.join(' › ')).join('; ')}.`);
+  for (const f of failed) console.log(`Couldn't explain ${f}`);
 }
 
 switch (command) {
@@ -859,8 +914,9 @@ switch (command) {
   case 'flake':
     if (rest[0] === 'repro') await flakeRepro();
     else if (rest[0] === 'explain') await flakeExplain();
+    else if (rest[0] === 'clusters') await flakeClusters();
     else {
-      console.error('niddy flake: the subcommands are repro and explain: npx niddy flake repro <test>, then npx niddy flake explain <test>.');
+      console.error('niddy flake: the subcommands are repro, explain and clusters: npx niddy flake repro <test>, then npx niddy flake explain <test>, and npx niddy flake clusters across tests.');
       process.exit(1);
     }
     break;
