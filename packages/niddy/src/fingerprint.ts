@@ -69,7 +69,7 @@ export function hashLockfile(projectDir: string, stopDir?: string): LockfileHash
 }
 
 /** The installed version of a package, found the way Node would, from the project up. */
-function installedVersion(projectDir: string, name: string): string | null {
+export function installedVersion(projectDir: string, name: string): string | null {
   for (let dir = path.resolve(projectDir); ; dir = path.dirname(dir)) {
     const pkg = path.join(dir, 'node_modules', name, 'package.json');
     if (fs.existsSync(pkg)) return (JSON.parse(fs.readFileSync(pkg, 'utf8')) as { version?: string }).version ?? null;

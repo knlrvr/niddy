@@ -21,12 +21,16 @@
 //   imports it, or the file was deleted, everything runs.
 
 import { mapPaths, type ChangedFile } from './changed-files.ts';
+import type { MapMismatch } from './compatibility.ts';
 import { defaults, matchesAny, type ResolvedConfig } from './config.ts';
 import type { CoverageMap, MapTest } from './coverage-map.ts';
 import { safetyRule, type SafetyRule } from './safety.ts';
 
-/** Why the whole suite runs: a safety rule, a file the map doesn't know, or no map at all. */
-export type RunAllReason = { rule: SafetyRule | 'not-in-map' | 'no-map' | 'no-listing'; reason: string };
+/**
+ * Why the whole suite runs: a safety rule, a file the map doesn't know, no map at all, a map that
+ * no longer matches the build (compatibility.ts), or a suite Playwright can't list.
+ */
+export type RunAllReason = { rule: SafetyRule | MapMismatch | 'not-in-map' | 'no-map' | 'no-listing'; reason: string };
 
 export type SelectedTest = {
   id: string;
