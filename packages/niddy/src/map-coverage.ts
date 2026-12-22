@@ -13,12 +13,22 @@ export type Range = { startOffset: number; endOffset: number; count: number };
 export type FunctionCoverage = { functionName: string; isBlockCoverage: boolean; ranges: Range[] };
 export type ScriptCoverage = { url: string; functions: FunctionCoverage[] };
 
-type LoadedScript = { length: number; mappings: { offset: number; source: string }[] } | null;
+/**
+ * `sourceMap` says how the script's map names project files, when it names any: how the map is
+ * linked, and how its paths are written. See sourceMapIdentity().
+ */
+type LoadedScript = { length: number; mappings: { offset: number; source: string }[]; sourceMap: string | null } | null;
 
 /** A loaded script, and the state of the files it was read from. */
 type CacheEntry = { loaded: LoadedScript; stamps: Map<string, string> };
 
-export type FileSets = { executed: Set<string>; evaluated: Set<string>; unmappedScripts: Set<string> };
+export type FileSets = {
+  executed: Set<string>;
+  evaluated: Set<string>;
+  unmappedScripts: Set<string>;
+  /** How the source maps that named project files were written, one entry per distinct kind. */
+  sourceMaps: Set<string>;
+};
 
 /**
  * Maps coverage for one build directory. Reading a source map is the slow part, so keep one mapper
@@ -45,7 +55,7 @@ export class CoverageMapper {
   }
 
   newFileSets(): FileSets {
-    return { executed: new Set(), evaluated: new Set(), unmappedScripts: new Set() };
+    return { executed: new Set(), evaluated: new Set(), unmappedScripts: new Set(), sourceMaps: new Set() };
   }
 
   /** Adds one coverage snapshot (all scripts from one CDP takePreciseCoverage call) to `sets`. */
@@ -57,6 +67,7 @@ export class CoverageMapper {
         sets.unmappedScripts.add(script.url);
         continue;
       }
+      if (loaded.sourceMap) sets.sourceMaps.add(loaded.sourceMap);
       this.addScript(script, loaded, sets);
     }
   }
@@ -112,7 +123,8 @@ export class CoverageMapper {
       if (repoPath) repoPaths.set(source, repoPath);
     }
     // Decoding the mappings is slow, and a framework chunk has no project source to look for.
-    if (repoPaths.size === 0) return { length: text.length, mappings };
+    if (repoPaths.size === 0) return { length: text.length, mappings, sourceMap: null };
+    const sourceMap = sourceMapIdentity(map.link, [...repoPaths.keys()]);
 
     const lineStarts = [0];
     for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) lineStarts.push(i + 1);
@@ -120,7 +132,7 @@ export class CoverageMapper {
       const repoPath = m.source && repoPaths.get(m.source);
       if (repoPath) mappings.push({ offset: lineStarts[m.generatedLine - 1] + m.generatedColumn, source: repoPath });
     });
-    return { length: text.length, mappings };
+    return { length: text.length, mappings, sourceMap };
   }
 
   /** A source map's source as a project path under the source prefix, or null. */
@@ -136,7 +148,7 @@ export class CoverageMapper {
     // Bundler URLs: turbopack:///[project]/apps/shop/src/x.tsx, webpack://_N_E/./src/x.tsx. The
     // path after the root is relative to a directory the URL doesn't name, so find the nearest one,
     // from the project up, where that file exists. A bundler has one root, so it's found once.
-    const bundler = /^([a-z][a-z0-9+.-]*):\/\/\/?(\[[^\]]+\]|[^/]*)\/(.*)$/i.exec(source);
+    const bundler = BUNDLER_URL.exec(source);
     if (bundler) {
       const [, scheme, root, rest] = bundler;
       const key = `${scheme}://${root}`;
@@ -153,6 +165,30 @@ export class CoverageMapper {
     // Vite and most bundlers write sources relative to the map file.
     return path.resolve(mapDir, source);
   }
+}
+
+// A bundler URL: scheme, root, and the path after the root.
+const BUNDLER_URL = /^([a-z][a-z0-9+.-]*):\/\/\/?(\[[^\]]+\]|[^/]*)\/(.*)$/i;
+
+type MapLink = 'inline' | 'named' | 'beside';
+
+/**
+ * How a map names project files, as one line: how the chunk links its map (inline as a data: URL,
+ * named by its sourceMappingURL comment, or found beside it as <file>.map), then each way its
+ * project sources are written: a bundler URL's scheme and root (turbopack://[project],
+ * webpack://_N_E), file://, an absolute path, or a path relative to the map. A build that writes
+ * its maps another way may resolve the same source differently, so a map records the kinds its
+ * run saw, and selection can tell when a pull request's build doesn't match.
+ */
+export function sourceMapIdentity(link: MapLink, sources: string[]): string {
+  const kinds = new Set<string>();
+  for (const s of sources) {
+    const bundler = BUNDLER_URL.exec(s);
+    if (s.startsWith('file://')) kinds.add('file://');
+    else if (bundler) kinds.add(`${bundler[1]}://${bundler[2]}`);
+    else kinds.add(path.isAbsolute(s) ? 'absolute' : 'relative');
+  }
+  return `${link} ${[...kinds].sort().join(' ')}`;
 }
 
 /** A file's modification time and size, or `missing`: enough to tell that a build replaced it. */
@@ -172,16 +208,16 @@ function readStamped(file: string, stamps: Map<string, string>): string | undefi
  * A script's source map: the file its sourceMappingURL comment names (Next.js names maps apart
  * from their chunks), an inline data: URL, or else <file>.map.
  */
-function readSourceMap(file: string, text: string, stamps: Map<string, string>): { json: string; dir: string } | undefined {
+function readSourceMap(file: string, text: string, stamps: Map<string, string>): { json: string; dir: string; link: MapLink } | undefined {
   const comment = /\/\/[#@] sourceMappingURL=(\S+)\s*$/.exec(text.slice(-1000));
   const ref = comment?.[1];
   if (ref?.startsWith('data:')) {
     const comma = ref.indexOf(',');
     const body = ref.slice(comma + 1);
     const json = ref.slice(0, comma).endsWith(';base64') ? Buffer.from(body, 'base64').toString('utf8') : decodeURIComponent(body);
-    return { json, dir: path.dirname(file) };
+    return { json, dir: path.dirname(file), link: 'inline' };
   }
   const mapFile = ref ? path.resolve(path.dirname(file), decodeURIComponent(ref)) : `${file}.map`;
   const json = readStamped(mapFile, stamps);
-  return json === undefined ? undefined : { json, dir: path.dirname(mapFile) };
+  return json === undefined ? undefined : { json, dir: path.dirname(mapFile), link: ref ? 'named' : 'beside' };
 }

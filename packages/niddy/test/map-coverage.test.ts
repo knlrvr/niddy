@@ -165,6 +165,18 @@ describe('CoverageMapper', () => {
 
       assert.deepEqual(sorted(sets.executed), ['vendor/vendored.ts']);
     });
+
+    test('a chunk with no project source says nothing about how maps are written', () => {
+      const root = projectRoot();
+      const app = writeBundle(root, '/assets/app.js', lines);
+      const lib = writeBundle(root, '/assets/lib.js', [{ code: 'function lib() {}', source: 'node_modules/lib/index.js' }]);
+      const sets = mapOne(root, [
+        { url: app.url, functions: [topLevel(app.code)] },
+        { url: lib.url, functions: [topLevel(lib.code)] },
+      ]);
+
+      assert.deepEqual(sorted(sets.sourceMaps), ['beside relative']);
+    });
   });
 
   describe('scripts that cannot be mapped', () => {
@@ -309,7 +321,7 @@ describe('CoverageMapper', () => {
       const mapper = new CoverageMapper(path.join(appRoot, distDir), appRoot, 'src/', publicPath);
       const sets = mapper.newFileSets();
       mapper.addSnapshot([{ url, functions: [topLevel(code)] }], sets);
-      return { evaluated: sorted(sets.evaluated), unmapped: sorted(sets.unmappedScripts) };
+      return { evaluated: sorted(sets.evaluated), unmapped: sorted(sets.unmappedScripts), sourceMaps: sorted(sets.sourceMaps) };
     }
 
     test('a Next.js chunk: public path /_next/, a map named by sourceMappingURL, Turbopack sources from the monorepo root', () => {
@@ -326,6 +338,8 @@ describe('CoverageMapper', () => {
       const result = touched(app, '.next', '/_next/', `${ORIGIN}/_next/static/chunks/0abc.js`, code);
       assert.deepEqual(result.evaluated, ['src/components/cart.tsx']);
       assert.deepEqual(result.unmapped, []);
+      // Only the project's sources describe the map; the runtime's [turbopack] root isn't one.
+      assert.deepEqual(result.sourceMaps, ['named turbopack://[project]']);
     });
 
     test('webpack sources (webpack://_N_E/./src/...) resolve from the app itself', () => {
@@ -334,14 +348,18 @@ describe('CoverageMapper', () => {
       fs.writeFileSync(path.join(app, 'src', 'page.tsx'), '');
       const code = writeRaw(app, '.next/static/chunks/page.js', [{ code: 'var page = 1;', source: 'webpack://_N_E/./src/page.tsx' }], 'none');
 
-      assert.deepEqual(touched(app, '.next', '/_next/', `${ORIGIN}/_next/static/chunks/page.js`, code).evaluated, ['src/page.tsx']);
+      const result = touched(app, '.next', '/_next/', `${ORIGIN}/_next/static/chunks/page.js`, code);
+      assert.deepEqual(result.evaluated, ['src/page.tsx']);
+      assert.deepEqual(result.sourceMaps, ['beside webpack://_N_E']);
     });
 
     test('an inline data: source map is read', () => {
       const app = projectRoot();
       const code = writeRaw(app, 'dist/assets/inline.js', [{ code: 'var a = 1;', source: '../../src/a.ts' }], 'inline');
 
-      assert.deepEqual(touched(app, 'dist', '/', `${ORIGIN}/assets/inline.js`, code).evaluated, ['src/a.ts']);
+      const result = touched(app, 'dist', '/', `${ORIGIN}/assets/inline.js`, code);
+      assert.deepEqual(result.evaluated, ['src/a.ts']);
+      assert.deepEqual(result.sourceMaps, ['inline relative']);
     });
 
     test('a script outside the public path is unmapped, not looked up elsewhere on disk', () => {
@@ -351,6 +369,7 @@ describe('CoverageMapper', () => {
       const result = touched(app, '.next', '/_next/', `${ORIGIN}/static/chunks/x.js`, code);
       assert.deepEqual(result.evaluated, []);
       assert.deepEqual(result.unmapped, [`${ORIGIN}/static/chunks/x.js`]);
+      assert.deepEqual(result.sourceMaps, []);
     });
   });
 });

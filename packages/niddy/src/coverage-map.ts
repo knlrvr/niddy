@@ -10,9 +10,11 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import type { BuildFingerprint, LockfileHash } from './fingerprint.ts';
 
 /** Version of the map format. A reader refuses any other. */
-export const MAP_SCHEMA = 1;
+// 2 added `lockfile`, `build` and `sourceMapIdentity` to the metadata.
+export const MAP_SCHEMA = 2;
 
 /** The fields of a record (.niddy/runs/<run>/*.json) that a map needs. */
 export type RunRecord = {
@@ -23,6 +25,8 @@ export type RunRecord = {
   touched: string[];
   /** From record schema 3. */
   env?: { playwright: string | null; browser: string | null };
+  /** From record schema 4. */
+  sourceMaps?: string[];
 };
 
 export type MapTest = {
@@ -45,6 +49,15 @@ export type MapMeta = {
   playwrightVersion: string | null;
   browserVersion: string | null;
   collectorVersion: string;
+  /** The lockfile nearest the project, and its hash. */
+  lockfile: LockfileHash | null;
+  /** The build's inputs, hashed. Null when no one fingerprinted the build. */
+  build: BuildFingerprint | null;
+  /**
+   * How the run's source maps named project files (see sourceMapIdentity in map-coverage.ts), or
+   * null when a record is too old to say.
+   */
+  sourceMapIdentity: string[] | null;
 };
 
 export type CoverageMap = {
@@ -92,7 +105,7 @@ function single(values: (string | null | undefined)[]): string | null {
   return distinct.length ? distinct.join(', ') : null;
 }
 
-export function buildMap(records: RunRecord[], meta: Omit<MapMeta, 'playwrightVersion' | 'browserVersion'>): CoverageMap {
+export function buildMap(records: RunRecord[], meta: Omit<MapMeta, 'playwrightVersion' | 'browserVersion' | 'sourceMapIdentity'>): CoverageMap {
   const byTest = new Map<string, RunRecord[]>();
   for (const r of records) byTest.set(testKey(r), [...(byTest.get(testKey(r)) ?? []), r]);
 
@@ -121,6 +134,7 @@ export function buildMap(records: RunRecord[], meta: Omit<MapMeta, 'playwrightVe
       ...meta,
       playwrightVersion: single(records.map((r) => r.env?.playwright)),
       browserVersion: single(records.map((r) => r.env?.browser)),
+      sourceMapIdentity: records.every((r) => r.sourceMaps) ? [...new Set(records.flatMap((r) => r.sourceMaps!))].sort() : null,
     },
     tests,
     files: Object.fromEntries([...files.keys()].sort().map((f) => [f, [...files.get(f)!].sort()])),
@@ -167,6 +181,11 @@ export function repositoryName(remote: string): string {
     }
   }
   return name.replace(/\.git$/, '').replace(/\/+$/, '');
+}
+
+/** The top of the git working tree, or null outside one. */
+export function gitRoot(cwd: string): string | null {
+  return git(cwd, ['rev-parse', '--show-toplevel']);
 }
 
 /** The commit, dirtiness and repository of the working directory, as far as git knows them. */
