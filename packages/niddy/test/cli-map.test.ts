@@ -108,6 +108,9 @@ test('niddy record names the map after the current commit, and notes uncommitted
   }
 });
 
+// This suite runs inside pull requests in CI, so a real title or label mustn't reach select.
+const quietEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'GITHUB_EVENT_PATH' && !k.startsWith('NIDDY_PR_')));
+
 /**
  * A git repo holding a Playwright project with src/cart.ts and src/price.ts (the files the
  * records touch) and one test, committed. The repo's node_modules resolve Playwright, so select
@@ -129,7 +132,7 @@ function selectRepo(playwrightConfig = "export default { testDir: 'tests' };\n",
   git('add', '.');
   git('commit', '-qm', 'first');
   const head = git('rev-parse', 'HEAD').stdout.trim();
-  const select = (...args: string[]) => spawnSync(process.execPath, [cli, 'select', ...args], { cwd: repo, encoding: 'utf8' });
+  const select = (...args: string[]) => spawnSync(process.execPath, [cli, 'select', ...args], { cwd: repo, encoding: 'utf8', env: quietEnv });
   const recordRun = () => {
     fs.cpSync(path.join(dir, 'runs'), path.join(repo, '.niddy', 'runs'), { recursive: true });
     assert.equal(spawnSync(process.execPath, [cli, 'record'], { cwd: repo, encoding: 'utf8' }).status, 0);
@@ -165,7 +168,7 @@ test('niddy select lists the tests a change touched, with reasons, and runs ever
     // A build environment variable that differs from the map's: no file in the diff shows it, so
     // only the map's build fingerprint can tell.
     const withFlavor = (flavor: string, ...args: string[]) =>
-      spawnSync(process.execPath, [cli, ...args], { cwd: repo, encoding: 'utf8', env: { ...process.env, BUILD_FLAVOR: flavor } });
+      spawnSync(process.execPath, [cli, ...args], { cwd: repo, encoding: 'utf8', env: { ...quietEnv, BUILD_FLAVOR: flavor } });
     assert.equal(withFlavor('trial', 'record', '--build-env', 'BUILD_FLAVOR').status, 0);
     assert.deepEqual(JSON.parse(withFlavor('trial', 'select', '--base', 'HEAD', '--json').stdout).runAll, []);
     const otherFlavor = withFlavor('full', 'select', '--base', 'HEAD');
@@ -214,6 +217,34 @@ test('niddy select runs every Firefox test when a changed file branches on the b
     spawnSync('git', ['checkout', '-q', '--', 'src/price.ts'], { cwd: repo });
     fs.writeFileSync(path.join(repo, 'src', 'cart.ts'), 'cart 2');
     assert.deepEqual(firefoxTests(JSON.parse(select('--base', 'HEAD', '--json').stdout)), []);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('niddy select runs everything when a commit on the branch or the pull request asks for it', () => {
+  const { repo, git, head, select, recordRun } = selectRepo();
+  try {
+    recordRun();
+    fs.writeFileSync(path.join(repo, 'src', 'cart.ts'), 'cart 2');
+    git('commit', '-qam', 'change the cart');
+    const plain = JSON.parse(select('--base', head, '--json').stdout);
+    assert.deepEqual(plain.runAll, []);
+    assert.equal(plain.tests.length, 2);
+
+    fs.writeFileSync(path.join(repo, 'src', 'price.ts'), 'price 2');
+    git('commit', '-qam', 'change the price\n\n[run-all] to be safe');
+    const marked = git('rev-parse', 'HEAD').stdout.trim();
+    const byCommit = JSON.parse(select('--base', head, '--json').stdout);
+    assert.deepEqual(byCommit.runAll, [{ rule: 'override', reason: `Commit ${marked.slice(0, 12)} has [run-all] in its message` }]);
+
+    const byLabel = spawnSync(process.execPath, [cli, 'select', '--base', `${head}`], {
+      cwd: repo,
+      encoding: 'utf8',
+      env: { ...quietEnv, NIDDY_PR_LABELS: '["deps","niddy: run-all"]', NIDDY_PR_TITLE: 'Tidy up' },
+    });
+    assert.equal(byLabel.status, 0, byLabel.stderr);
+    assert.match(byLabel.stdout, /Run all 2 tests:\n {2}- Commit \w{12} has \[run-all\] in its message \[override\]\n {2}- The pull request has the "niddy: run-all" label \[override\]/);
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
   }

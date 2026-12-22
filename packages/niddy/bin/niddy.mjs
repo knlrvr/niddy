@@ -56,7 +56,9 @@ Usage:
   npx niddy doctor [--config <file>] [--run <name>]      check the setup and the last run's records
   npx niddy help                                         show this message
 
-Recording happens in your tests: import { test, expect } from 'niddy/playwright'.`);
+Recording happens in your tests: import { test, expect } from 'niddy/playwright'.
+select runs everything for [run-all] in a commit message or NIDDY_PR_TITLE, or the
+"niddy: run-all" label in NIDDY_PR_LABELS. GitHub Actions passes both on its own.`);
   process.exit(code);
 }
 
@@ -273,11 +275,21 @@ async function select() {
   const selection = found.found
     ? selectTests(found.map, changes, config, { read: readChanged, importersOf: (file) => imports.importersOf(file) })
     : { runAll: [{ rule: 'no-map', reason: `${found.reason} Record one on ${base} with niddy record.` }], tests: [], files: [], ignored: [], total: 0 };
+  // A person asking for everything: [run-all] in a commit or the title, or the run-all label.
+  const { overrides, pullRequestFromEnv } = await import('../src/overrides.ts');
+  const log = execFileSync('git', ['log', '--format=%H%x00%B%x1e', `${found.mergeBase}..HEAD`], { encoding: 'utf8' });
+  const commits = log
+    .split('\x1e')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => ({ sha: entry.slice(0, entry.indexOf('\0')), message: entry.slice(entry.indexOf('\0') + 1) }));
+  const asked = overrides(commits, pullRequestFromEnv());
   // A map recorded against another build, lockfile, collector or Playwright can't answer for this one.
   if (found.found) {
     const { mapMismatches, stateBeforeRun } = await import('../src/compatibility.ts');
     selection.runAll.unshift(...mapMismatches(found.map.meta, stateBeforeRun(process.cwd(), found.map.meta)));
   }
+  selection.runAll.unshift(...asked);
   if (found.found && !selection.runAll.length) {
     // Changed files that branch on the browser, which Chromium's coverage can't vouch for: as
     // they are now, or as they were at the map's commit, so removing a branch counts too.

@@ -1,4 +1,4 @@
-// Checks `niddy select` on the storefront with ten pull requests. The expected answers come
+// Checks `niddy select` on the storefront with eleven pull requests. The expected answers come
 // from the run's records and a plain reading of the test files, never through niddy's own code.
 //
 //   1. Change the cart total (src/lib/totals.ts): the tests whose records touched it (including
@@ -24,6 +24,8 @@
 //
 //   9. Change the cart total again: the same tests as 1, and each of them in Firefox and WebKit.
 //  10. Add a user-agent check to src/lib/totals.ts: every test in Firefox and WebKit.
+//
+//  11. Edit only the README, on a pull request labelled `niddy: run-all`: everything, by override.
 //
 // Run after the suite. The pull requests are made in a throwaway clone of this repo at HEAD, so
 // the working tree here is never touched: the run's map is saved there as HEAD's, the files are
@@ -91,6 +93,9 @@ function expectRun(name, s, expected) {
   return got.size;
 }
 
+// This check runs inside pull requests in CI: their title and labels mustn't reach select.
+const quietEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'GITHUB_EVENT_PATH' && !k.startsWith('NIDDY_PR_')));
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-shop-select-'));
 const results = {};
 try {
@@ -120,11 +125,11 @@ export default {
   );
 
   /** Starts from HEAD, applies `edit`, and selects. */
-  const pullRequest = (edit, ...args) => {
+  const pullRequest = (edit, args = [], env = {}) => {
     execFileSync('git', ['-C', clone, 'checkout', '-q', '--', '.']);
     execFileSync('git', ['-C', clone, 'clean', '-qfd', '--', project]);
     edit(app);
-    return JSON.parse(execFileSync(process.execPath, [niddy, 'select', '--base', head, '--json', ...args], { cwd: app, encoding: 'utf8' }));
+    return JSON.parse(execFileSync(process.execPath, [niddy, 'select', '--base', head, '--json', ...args], { cwd: app, encoding: 'utf8', env: { ...quietEnv, ...env } }));
   };
   const totals = 'src/lib/totals.ts';
   const before = fs.readFileSync(path.join(app, totals), 'utf8');
@@ -141,11 +146,12 @@ export default {
   results.beforeAll = pullRequest((a) => fs.appendFileSync(path.join(a, 'src/components/size-guide-button.tsx'), '\n// A change.\n'));
   results.route = pullRequest((a) => fs.appendFileSync(path.join(a, 'src/app/api/products/route.ts'), '\n// A server-side change.\n'));
   const browsers = ['--playwright-config', 'playwright.browsers.config.ts'];
-  results.browserTotals = pullRequest((a) => fs.writeFileSync(path.join(a, totals), before.replace('subtotal >= 100', 'subtotal >= 120')), ...browsers);
+  results.browserTotals = pullRequest((a) => fs.writeFileSync(path.join(a, totals), before.replace('subtotal >= 100', 'subtotal >= 120')), browsers);
   results.userAgent = pullRequest(
     (a) => fs.writeFileSync(path.join(a, totals), `${before}\nexport const isSafari = () => /Safari/.test(navigator.userAgent);\n`),
-    ...browsers,
+    browsers,
   );
+  results.label = pullRequest((a) => fs.appendFileSync(path.join(a, 'README.md'), '\nA line of docs.\n'), [], { NIDDY_PR_LABELS: '["docs", "niddy: run-all"]' });
   results.buildConfig = pullRequest((a) => fs.appendFileSync(path.join(a, 'next.config.ts'), '\n// A build change.\n'));
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -239,6 +245,12 @@ for (const browser of ['firefox', 'webkit']) {
 }
 const uaChromium = [...actualRun(results.userAgent)].filter((id) => titleOf.has(id)).length;
 lines.push(`Adding a user-agent check to totals.ts runs all ${everyTest.size} tests in Firefox and in WebKit, and ${uaChromium} in Chromium, as for any change to it.`);
+
+// 11. Asked for by hand.
+if (JSON.stringify(results.label.runAll) !== JSON.stringify([{ rule: 'override', reason: 'The pull request has the "niddy: run-all" label' }])) {
+  problems.push(`the run-all label: should run everything by override, but gave ${JSON.stringify(results.label.runAll)}`);
+}
+lines.push('Editing only the README on a pull request labelled niddy: run-all runs everything, by override.');
 
 if (problems.length) {
   console.error(`niddy select is wrong on the storefront:\n  ${problems.join('\n  ')}`);
