@@ -524,6 +524,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
       // Checked before the test runs, so a mistake in the settings fails it rather than recording.
       const eventOptions = resolveEventOptions(forceEvents && niddyEvents === false ? true : niddyEvents);
       const events = eventOptions ? new EventRecorder(eventOptions, startedAt) : null;
+      currentEvents = events;
       const [{ recorders, contextRecorders }] = await Promise.all([installRecording(context, page), events?.install(context, page)]);
       await use();
 
@@ -563,6 +564,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
       // Read after coverage, so reading the end state never counts as the app's code running.
       const eventsFile = events ? `events/${recordName}` : null;
       if (events) {
+        currentEvents = null;
         const recording = await events.finish(context, recordName, testIdentity.id);
         const json = JSON.stringify(recording);
         refuseSourcesContent(json, eventsFile!);
@@ -599,6 +601,30 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
     { auto: true },
   ],
 });
+
+// The running test's event recorder, for test.step. A worker runs one test at a time.
+let currentEvents: EventRecorder | null = null;
+
+// test.step boundaries split a run into windows for Explain, so niddy's `test` notes them. A test
+// made with mergeTests() has a step of its own, which niddy doesn't see.
+const originalStep = test.step;
+const recordedStep = (title: string, body: (...args: unknown[]) => unknown, options?: object) =>
+  originalStep.call(
+    test,
+    title,
+    async (...args: unknown[]) => {
+      const recorder = currentEvents;
+      recorder?.step(title, 'begin');
+      try {
+        return await body(...args);
+      } finally {
+        recorder?.step(title, 'end');
+      }
+    },
+    options,
+  );
+// Keeps test.step.skip and the rest.
+test.step = Object.assign(recordedStep, originalStep) as typeof test.step;
 
 export { expect };
 export type { NiddyEventOptions, TextSource } from './events.ts';
