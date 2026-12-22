@@ -1,0 +1,64 @@
+A date read as UTC midnight shows the day before west of UTC.
+Kind: environment
+Test: the shipping page shows tomorrow as the dispatch day
+Explanation: environment: timezone
+
+diff --git a/apps/shop/src/components/dispatch-date.tsx b/apps/shop/src/components/dispatch-date.tsx
+new file mode 100644
+index 0000000..fdc65bb
+--- /dev/null
++++ b/apps/shop/src/components/dispatch-date.tsx
+@@ -0,0 +1,14 @@
++'use client';
++
++import { useEffect, useState } from 'react';
++
++// The server sends the dispatch day as a date (2026-12-23). `new Date('2026-12-23')` reads it as
++// midnight UTC, and formatting it in the shopper's time zone shows the day before anywhere west
++// of UTC: the planted time zone edge.
++export function DispatchDate({ day }: { day: string }) {
++  const [shown, setShown] = useState('');
++  useEffect(() => {
++    setShown(new Date(day).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }));
++  }, [day]);
++  return <p id="dispatch">{shown ? `Ships ${shown}` : ''}</p>;
++}
+diff --git a/apps/shop/src/app/dispatch/page.tsx b/apps/shop/src/app/dispatch/page.tsx
+new file mode 100644
+index 0000000..58e1c1a
+--- /dev/null
++++ b/apps/shop/src/app/dispatch/page.tsx
+@@ -0,0 +1,14 @@
++import { DispatchDate } from '../../components/dispatch-date';
++
++export const dynamic = 'force-dynamic';
++
++export default function DispatchPage() {
++  // Orders ship the next day, counted in UTC, as the warehouse does.
++  const day = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
++  return (
++    <>
++      <h1>Shipping</h1>
++      <DispatchDate day={day} />
++    </>
++  );
++}
+diff --git a/apps/shop/tests/flaky/dispatch.spec.ts b/apps/shop/tests/flaky/dispatch.spec.ts
+new file mode 100644
+index 0000000..c4146d7
+--- /dev/null
++++ b/apps/shop/tests/flaky/dispatch.spec.ts
+@@ -0,0 +1,13 @@
++import { expect, test } from 'niddy/playwright';
++
++// CI runners in different places: each worker gets one of these time zones. Playwright starts a
++// new worker after a failure, so the zone changes during a run.
++const zones = ['UTC', 'Europe/Berlin', 'Asia/Tokyo', 'America/New_York', 'America/Los_Angeles'];
++test.use({ timezoneId: zones[Math.floor(Math.random() * zones.length)] });
++
++// Planted flake: the page shows the wrong day in time zones west of UTC.
++test('the shipping page shows tomorrow as the dispatch day', async ({ page }) => {
++  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
++  await page.goto('/dispatch');
++  await expect(page.locator('#dispatch')).toHaveText(`Ships ${tomorrow}`, { timeout: 1000 });
++});

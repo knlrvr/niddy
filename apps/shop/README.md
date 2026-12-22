@@ -24,6 +24,7 @@ npx playwright install chromium   # or set CHROME_PATH to an installed Chrome
 npm test -w apps/shop             # build, run the suite, check every recording and a selection
 npm run swatch -w apps/shop       # after the suite: rewrite the site's swatch from this run
 npm run faults -w apps/shop       # inject each fault in faults/ and check selection picks the tests that catch it
+npm run flakes -w apps/shop       # build the flaky storefront and check each planted flake both passes and fails
 ```
 
 `scripts/check.mjs` fails unless every attempt in Playwright's report has a complete recording with at least one source file, and every test in `tests/expected.json` ran exactly the files listed there. The expected answers cover browser code only: server components and `src/lib/catalog.ts` never reach the browser.
@@ -41,6 +42,21 @@ It prints a table and writes `.niddy/faults/results.json`, and exits 1 on a miss
 The catalogue has 44 faults: utilities, shared components, the API client (`src/lib/api.ts`), server data and an API route, config, CSS modules (the FAQ accordion's and the quantity stepper's), and renamed, new and deleted files. Several are undetectable on purpose or by discovery, which shows where the suite has gaps: free shipping from $150 slips past the only free-shipping test, whose cart is $189.
 
 Its first full run found a real miss. `src/lib/money.ts` is in the map from the client components that format prices, but server pages import it too, and two tests that read server-rendered prices weren't in the map. niddy now runs everything when server code imports a file the map knows, other than through a `'use client'` module, and `scripts/check-select.mjs` keeps a case for it. The latest run is clean: 35 of 35 counted faults had every catching test selected, 8 are undetectable, and one (`next-base-path`) keeps the server from starting, so no test runs at all.
+
+## Planted flakes
+
+Explain needs flaky tests whose cause is known. `flakes/` holds six, as patches like the fault catalogue's. Each adds its own page, API route and test, so the main suite never sees them, and says above its diff what goes wrong, its kind, the test it makes flaky and the evidence an explanation should lead with. Applied together, they make the flaky storefront:
+
+| Flake | What goes wrong |
+| --- | --- |
+| `api-race` | The staff picks page fetches the all-year and the saved-season picks at once, and whichever answers last wins |
+| `slow-response` | The in-store stock API takes 0.3 to 1.3 s, and the test waits 1 s |
+| `click-before-ready` | The Reserve button is enabled from the first paint, but does nothing until the membership API (0 to 120 ms) answers |
+| `leftover-state` | Each worker has its own test database (an `x-test-db` header). One test saves a trip draft and clears it in `afterEach` without waiting; the next expects none |
+| `time-zone` | A dispatch day sent as `2026-12-23` is read as UTC midnight and shown in the browser's time zone, the day before anywhere west of UTC. Each worker gets a random time zone, as runners in different places would |
+| `animation` | The test reads the Apply button's position while its dialog is still rising, waits for a checkbox (which waits for the dialog to stop), then clicks where the button was |
+
+`scripts/flakes.mjs` builds the flaky storefront in a throwaway clone at HEAD (`scripts/flaky-shop.mjs`) and runs `tests/flaky` 20 times (`--repeat N`) with `playwright.flaky.config.ts`: two workers, every test in parallel, no retries, event recording on. Every planted test must both pass and fail, and a test that isn't planted must always pass. `--write` keeps the table in [`flakes/RESULTS.md`](flakes/RESULTS.md); `--keep <dir>` leaves the clone with its records and event recordings. The latest run failed the planted tests 7 to 14 times in 20.
 
 ## Overhead
 

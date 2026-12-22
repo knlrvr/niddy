@@ -120,6 +120,8 @@ try {
     fs.rmSync(modules[1], { recursive: true, force: true });
     execFileSync('cp', ['-R', ...modules]);
   }
+  // node_modules/niddy links to the clone's own packages/niddy, whose dist/ isn't in git.
+  execFileSync(process.execPath, [path.join(clone, 'packages', 'niddy', 'scripts', 'build.mjs')], { cwd: clone, stdio: 'ignore' });
   const app = path.join(clone, project);
 
   // 1. The baseline.
