@@ -11,7 +11,8 @@
     "swatch": "node scripts/swatch-data.mjs",
     "faults": "node scripts/faults.mjs",
     "flakes": "node scripts/flakes.mjs",
-    "overhead": "node scripts/overhead.mjs"
+    "overhead": "node scripts/overhead.mjs",
+    "explain:check": "node scripts/explain-check.mjs"
   },
   "dependencies": {
     "next": "^16.5.3",

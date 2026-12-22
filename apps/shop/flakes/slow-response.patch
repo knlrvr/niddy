@@ -1,7 +1,7 @@
 A slow API answers near the test's 1 s wait, sometimes after it.
 Kind: timing
 Test: stock check shows the store count
-Explanation: timing: response(GET /api/stock?sku) slow
+Explanation: timing: GET /api/stock?sku slower than in passing runs
 
 diff --git a/apps/shop/src/app/api/stock/route.ts b/apps/shop/src/app/api/stock/route.ts
 new file mode 100644

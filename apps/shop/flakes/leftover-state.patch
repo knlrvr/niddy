@@ -1,7 +1,8 @@
 The test before leaves data behind, and its cleanup isn't awaited.
 Kind: state
 Test: a new shopper has no trip drafts
-Explanation: value: response(GET /api/trip-drafts) body
+Explanation: value: response GET /api/trip-drafts body
+Repro: --whole-file
 
 diff --git a/apps/shop/src/app/api/trip-drafts/route.ts b/apps/shop/src/app/api/trip-drafts/route.ts
 new file mode 100644

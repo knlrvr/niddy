@@ -25,6 +25,7 @@ npm test -w apps/shop             # build, run the suite, check every recording 
 npm run swatch -w apps/shop       # after the suite: rewrite the site's swatch from this run
 npm run faults -w apps/shop       # inject each fault in faults/ and check selection picks the tests that catch it
 npm run flakes -w apps/shop       # build the flaky storefront and check each planted flake both passes and fails
+npm run explain:check -w apps/shop  # reproduce and explain each planted flake: 5 of 6 explained as planted, the noise test not at all
 ```
 
 `scripts/check.mjs` fails unless every attempt in Playwright's report has a complete recording with at least one source file, and every test in `tests/expected.json` ran exactly the files listed there. The expected answers cover browser code only: server components and `src/lib/catalog.ts` never reach the browser.
@@ -45,7 +46,7 @@ Its first full run found a real miss. `src/lib/money.ts` is in the map from the 
 
 ## Planted flakes
 
-Explain needs flaky tests whose cause is known. `flakes/` holds six, as patches like the fault catalogue's. Each adds its own page, API route and test, so the main suite never sees them, and says above its diff what goes wrong, its kind, the test it makes flaky and the evidence an explanation should lead with. Applied together, they make the flaky storefront:
+Explain needs flaky tests whose cause is known. `flakes/` holds six, as patches like the fault catalogue's, and a seventh, `noise`, a test that fails at random with nothing in its runs to tell why. Each adds its own page, API route or test, so the main suite never sees them, and says above its diff what goes wrong, its kind, the test it makes flaky, the signature Explain's top hypothesis should have (`none` for the noise test) and any flags `flake repro` needs (`--whole-file` for `leftover-state`). Applied together, they make the flaky storefront:
 
 | Flake | What goes wrong |
 | --- | --- |
@@ -55,8 +56,11 @@ Explain needs flaky tests whose cause is known. `flakes/` holds six, as patches 
 | `leftover-state` | Each worker has its own test database (an `x-test-db` header). One test saves a trip draft and clears it in `afterEach` without waiting; the next expects none |
 | `time-zone` | A dispatch day sent as `2026-12-23` is read as UTC midnight and shown in the browser's time zone, the day before anywhere west of UTC. Each worker gets a random time zone, as runners in different places would |
 | `animation` | The test reads the Apply button's position while its dialog is still rising, waits for a checkbox (which waits for the dialog to stop), then clicks where the button was |
+| `noise` | Not a flake with a cause: the questions page loads the same every time, and the test fails at random at the end |
 
-`scripts/flakes.mjs` builds the flaky storefront in a throwaway clone at HEAD (`scripts/flaky-shop.mjs`) and runs `tests/flaky` 20 times (`--repeat N`) with `playwright.flaky.config.ts`: two workers, every test in parallel, no retries, event recording on. Every planted test must both pass and fail, and a test that isn't planted must always pass. `--write` keeps the table in [`flakes/RESULTS.md`](flakes/RESULTS.md); `--keep <dir>` leaves the clone with its records and event recordings. The latest run failed the planted tests 7 to 14 times in 20.
+`scripts/flakes.mjs` builds the flaky storefront in a throwaway clone at HEAD (`scripts/flaky-shop.mjs`) and runs `tests/flaky` 20 times (`--repeat N`) with `playwright.flaky.config.ts`: two workers, every test in parallel, no retries, event recording on. Every planted test must both pass and fail, and a test that isn't planted must always pass. `--write` keeps the table in [`flakes/RESULTS.md`](flakes/RESULTS.md); `--keep <dir>` leaves the clone with its records and event recordings. The latest run failed the planted tests 1 to 11 times in 20; the animation flake varies most from run to run (1 in 20 there, 9 in an earlier run).
+
+`scripts/explain-check.mjs` validates Explain on them. It builds the flaky storefront with the working tree's niddy, committed or not, reruns each planted test with `niddy flake repro` until it has 10 passing and 10 failing runs, and explains it. At least 5 of the 6 planted flakes must have the expected signature first, labelled strong, and the noise test must get no explanation, nothing at suggestive or above. `--write` keeps the table in [`flakes/EXPLAINED.md`](flakes/EXPLAINED.md).
 
 ## Overhead
 

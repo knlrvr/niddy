@@ -15,8 +15,13 @@
 //
 //   strong                 survives the correction, meets the effect size, holds in at least two
 //                          separate executions, and reproduced under `niddy flake repro`
-//   suggestive             meets the effect size, but not all of that
+//   suggestive             survives the correction and meets the effect size, but hasn't held in
+//                          two executions or reproduced
 //   not enough evidence    anything else, and everything while either side has fewer than 10 runs
+//
+// A split the correction doesn't keep is never more than "not enough evidence": among hundreds of
+// candidates, a few always look lopsided by chance, and a test that fails at random must get no
+// explanation at all.
 //
 // Ten runs on each side is the minimum to report anything, not proof of strength.
 
@@ -114,7 +119,7 @@ export function assess(alignment: Alignment, hypotheses: readonly Hypothesis[]):
     if (holding.length < MIN_EXECUTIONS) missing.push(`holding in ${MIN_EXECUTIONS} separate executions (it holds in ${holding.length})`);
     if (!reproduced) missing.push('reproducing under niddy flake repro');
     const enoughRuns = failingTotal >= MIN_RUNS_EACH && passingTotal >= MIN_RUNS_EACH;
-    const confidence: Confidence = !enoughRuns || h.effect < MIN_EFFECT ? 'not enough evidence' : missing.length === 0 ? 'strong' : 'suggestive';
+    const confidence: Confidence = !enoughRuns || h.effect < MIN_EFFECT || !significant ? 'not enough evidence' : missing.length === 0 ? 'strong' : 'suggestive';
     return { ...h, p: ps[k], q: qs[k], executionsHolding: holding.length, reproduced, confidence, missing };
   });
 }

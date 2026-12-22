@@ -1,7 +1,7 @@
 A date read as UTC midnight shows the day before west of UTC.
 Kind: environment
 Test: the shipping page shows tomorrow as the dispatch day
-Explanation: environment: timezone
+Explanation: environment: browser time zone is America/Los_Angeles or America/New_York
 
 diff --git a/apps/shop/src/components/dispatch-date.tsx b/apps/shop/src/components/dispatch-date.tsx
 new file mode 100644

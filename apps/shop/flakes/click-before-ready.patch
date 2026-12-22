@@ -1,7 +1,7 @@
 The test clicks before the page has the data its click handler needs.
 Kind: order
 Test: reserving a reel confirms the pickup
-Explanation: order: action(click Reserve) before response(GET /api/member)
+Explanation: order: click button "Reserve" before response GET /api/member
 
 diff --git a/apps/shop/src/app/api/member/route.ts b/apps/shop/src/app/api/member/route.ts
 new file mode 100644
