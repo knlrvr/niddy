@@ -24,7 +24,7 @@ function project(files: Record<string, string>) {
 
 describe('loadConfig', () => {
   test('gives the defaults when there is no config file', async () => {
-    assert.deepEqual(await loadConfig(project({})), { alwaysRunTags: ['@smoke'], docs: [...defaultDocs], runEverything: [], file: null });
+    assert.deepEqual(await loadConfig(project({})), { alwaysRunTags: ['@smoke'], docs: [...defaultDocs], runEverything: [], mode: 'shadow', auditShare: 0.1, file: null });
   });
 
   test('reads niddy.config.ts, typed with defineConfig from niddy/config, over the defaults', async () => {
@@ -42,12 +42,16 @@ export default defineConfig({ alwaysRunTags: tags, docs: [...defaultDocs, 'handb
 
   test('keeps the default for any setting the file leaves out, and reads a file named with --config', async () => {
     const dir = project({ 'selection.mjs': 'export default { docs: [] };' });
-    assert.deepEqual(await loadConfig(dir, 'selection.mjs'), { alwaysRunTags: ['@smoke'], docs: [], runEverything: [], file: path.join(dir, 'selection.mjs') });
+    assert.deepEqual(await loadConfig(dir, 'selection.mjs'), { alwaysRunTags: ['@smoke'], docs: [], runEverything: [], mode: 'shadow', auditShare: 0.1, file: path.join(dir, 'selection.mjs') });
+    const selective = project({ 'niddy.config.mjs': "export default { mode: 'selective', auditShare: 0.25 };" });
+    assert.deepEqual([(await loadConfig(selective)).mode, (await loadConfig(selective)).auditShare], ['selective', 0.25]);
     await assert.rejects(loadConfig(dir, 'missing.mjs'), /No config file at/);
   });
 
   for (const [what, body, error] of [
-    ['a misspelled setting', '{ alwaysRunTag: ["@smoke"] }', /unknown setting "alwaysRunTag"\. niddy knows: alwaysRunTags, docs, runEverything/],
+    ['a misspelled setting', '{ alwaysRunTag: ["@smoke"] }', /unknown setting "alwaysRunTag"\. niddy knows: alwaysRunTags, docs, runEverything, mode, auditShare\./],
+    ['a mode niddy doesn\'t have', '{ mode: "selected" }', /mode must be 'shadow' or 'selective', not "selected"/],
+    ['an audit share outside 0 to 1', '{ auditShare: 10 }', /auditShare must be a number from 0 to 1, such as 0\.1 for 10% of pull requests, not 10/],
     ['a setting that is not a list of strings', '{ docs: "docs/**" }', /docs must be a list of strings/],
     ['a tag without @', '{ alwaysRunTags: ["smoke"] }', /"smoke" must start with @/],
     ['no default export', 'export const docs = [];', /the default export must be an object/],

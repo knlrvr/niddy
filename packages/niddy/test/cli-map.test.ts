@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lineHash } from '../src/audit.ts';
+import { sampledForAudit } from '../src/sampling.ts';
 import { readMap } from '../src/coverage-map.ts';
 
 const cli = fileURLToPath(new URL('../bin/niddy.mjs', import.meta.url));
@@ -108,6 +109,10 @@ test('niddy record names the map after the current commit, and notes uncommitted
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+// Pull request numbers the default 10% audit share does and doesn't sample.
+const sampledPullRequest = Array.from({ length: 1000 }, (_, i) => i + 1).find((n) => sampledForAudit(n, 0.1))!;
+const unsampledPullRequest = Array.from({ length: 1000 }, (_, i) => i + 1).find((n) => !sampledForAudit(n, 0.1))!;
 
 // This suite runs inside pull requests in CI, so a real title or label mustn't reach select.
 const quietEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'GITHUB_EVENT_PATH' && !k.startsWith('NIDDY_PR_')));
@@ -264,33 +269,51 @@ test('shows the total', () => { throw new Error('the total is wrong'); });
   const { repo, select, recordRun } = selectRepo(undefined, undefined, spec);
   try {
     recordRun();
-    assert.match(select('--base', 'HEAD', '--run', '--json').stderr, /can't be combined with --json/);
+    assert.match(select('--base', 'HEAD', '--mode', 'selective', '--run', '--json').stderr, /can't be combined with --json/);
 
-    const unchanged = select('--base', 'HEAD', '--run');
+    const unchanged = select('--base', 'HEAD', '--mode', 'selective', '--run');
     assert.equal(unchanged.status, 0, unchanged.stderr);
     assert.match(unchanged.stdout, /nothing to run/);
 
     fs.writeFileSync(path.join(repo, 'src', 'price.ts'), 'price 2');
-    const passing = select('--base', 'HEAD', '--run');
+    const passing = select('--base', 'HEAD', '--mode', 'selective', '--run');
     assert.equal(passing.status, 0, passing.stdout + passing.stderr);
     assert.match(passing.stdout, /running 1 test\(s\) and 0 whole file\(s\), listed in \.niddy\/test-list\.txt/);
     assert.match(passing.stdout, /1 passed/);
     assert.match(fs.readFileSync(path.join(repo, '.niddy', 'test-list.txt'), 'utf8'), /^cart\.spec\.ts › adds a reel$/m);
 
     // Arguments after -- go to Playwright: here, list the tests instead of running them.
-    const listed = select('--base', 'HEAD', '--run', '--', '--list');
+    const listed = select('--base', 'HEAD', '--mode', 'selective', '--run', '--', '--list');
     assert.equal(listed.status, 0, listed.stderr);
     assert.match(listed.stdout, /Total: 1 test in 1 file/);
 
     fs.writeFileSync(path.join(repo, 'src', 'cart.ts'), 'cart 2');
-    const failing = select('--base', 'HEAD', '--run');
+    const failing = select('--base', 'HEAD', '--mode', 'selective', '--run');
     assert.equal(failing.status, 1);
     assert.match(failing.stdout, /1 failed[\s\S]*1 passed/);
 
     fs.writeFileSync(path.join(repo, 'package.json'), '{ "type": "module", "description": "a dependency change" }');
-    const everything = select('--base', 'HEAD', '--run');
+    const everything = select('--base', 'HEAD', '--mode', 'selective', '--run');
     assert.match(everything.stdout, /running the whole suite/);
     assert.match(everything.stdout, /1 failed[\s\S]*1 passed/);
+
+    // Shadow mode, the default: the selection is worked out and shown, and the whole suite runs.
+    spawnSync('git', ['checkout', '-q', '--', 'package.json'], { cwd: repo });
+    fs.writeFileSync(path.join(repo, 'src', 'cart.ts'), 'cart');
+    const shadow = select('--base', 'HEAD', '--run');
+    assert.match(shadow.stdout, /1 of 2 tests selected\.[\s\S]*Shadow mode: the whole suite runs, and the selection is what selective mode would have run\./);
+    assert.doesNotMatch(shadow.stdout, /listed in/);
+    assert.match(shadow.stdout, /1 failed[\s\S]*1 passed/);
+    assert.equal(JSON.parse(select('--base', 'HEAD', '--json').stdout).plan.mode, 'shadow');
+
+    // Selective mode on pull requests: a sampled one runs everything, the others their selection.
+    const share = (pr: string) => select('--base', 'HEAD', '--mode', 'selective', '--pr', pr, '--run');
+    const sampled = share(String(sampledPullRequest));
+    assert.match(sampled.stdout, new RegExp(`pull request #${sampledPullRequest} is in the 10% sampled for audit, so the whole suite runs`));
+    assert.match(sampled.stdout, /1 failed[\s\S]*1 passed/);
+    const unsampled = share(String(unsampledPullRequest));
+    assert.match(unsampled.stdout, /isn't in the 10% sampled for audit, so the selection runs[\s\S]*running 1 test\(s\)/);
+    assert.match(select('--base', 'HEAD', '--mode', 'everything').stderr, /--mode takes shadow or selective, not "everything"/);
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
   }
@@ -306,8 +329,8 @@ test('niddy audit adds a line per audit to the ledger and never changes one alre
     fs.writeFileSync(path.join(runDir, '0.json'), JSON.stringify(record('t-flaky', 'adds a reel', 0, 'passed', ['src/cart.ts', 'src/price.ts'])));
     fs.writeFileSync(path.join(runDir, '1.json'), JSON.stringify(record('t-steady', 'shows the total', 0, 'failed', ['src/cart.ts'])));
     const ledger = path.join(repo, '.niddy', 'audit', 'ledger.jsonl');
-    const audit = (env: NodeJS.ProcessEnv = {}) =>
-      spawnSync(process.execPath, [cli, 'audit', '--base', 'HEAD', '--run', 'full'], { cwd: repo, encoding: 'utf8', env: { ...quietEnv, ...env } });
+    const audit = (env: NodeJS.ProcessEnv = {}, ...args: string[]) =>
+      spawnSync(process.execPath, [cli, 'audit', '--base', 'HEAD', '--run', 'full', ...args], { cwd: repo, encoding: 'utf8', env: { ...quietEnv, ...env } });
 
     fs.writeFileSync(path.join(repo, 'src', 'price.ts'), 'price 2');
     const first = audit();
@@ -381,6 +404,14 @@ test('niddy audit adds a line per audit to the ledger and never changes one alre
     assert.match(fallback.stdout, /niddy would have run the whole suite \(dependencies\)\./);
     assert.match(fallback.stdout, /Miss rate: 2 of 3 audits where niddy would have skipped tests had a raw miss; 95% upper bound 98\.3%\./);
     assert.match(fallback.stdout, /Fallback: the whole suite in 1 of 4 audits \(25\.0%\): dependencies 1\./);
+
+    // In selective mode, a pull request that wasn't sampled ran only its selection: nothing to audit.
+    const before = fs.readFileSync(ledger, 'utf8');
+    const skipped = audit({ NIDDY_PR_NUMBER: String(unsampledPullRequest) }, '--mode', 'selective');
+    assert.equal(skipped.status, 0, skipped.stderr);
+    assert.match(skipped.stdout, /isn't in the 10% sampled for audit, so the selection runs, which isn't a full run to audit\. Nothing added to the ledger\./);
+    assert.equal(audit({ NIDDY_PR_NUMBER: String(sampledPullRequest) }, '--mode', 'selective').status, 0);
+    assert.equal(fs.readFileSync(ledger, 'utf8').split('\n').length, before.split('\n').length + 1);
 
     assert.match(spawnSync(process.execPath, [cli, 'audit', '--base', 'HEAD', '--run', 'full', '--pr', 'x'], { cwd: repo, encoding: 'utf8', env: quietEnv }).stderr, /--pr takes a pull request number/);
   } finally {

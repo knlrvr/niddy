@@ -23,15 +23,20 @@
 //     `playwright test --list`: serial groups, files with hooks, and setup projects (src/expand.ts).
 //     See src/select.ts.
 //
+//     With --run, runs it with Playwright. In shadow mode (the default, or --mode / the config's
+//     mode) the whole suite runs instead; in selective mode the selection runs, except on a pull
+//     request (--pr, NIDDY_PR_NUMBER or GitHub's event) sampled for audit. See src/sampling.ts.
+//
 //   npx niddy audit --base <branch> [--run <name>] [--dir <path>] [--ledger <file>] [--classifications <file>]
-//                   [--pr <number>] [--json]
+//                   [--pr <number>] [--mode shadow|selective] [--json]
 //     After a full-suite run: picks the selection niddy would have made against <branch>, as select
 //     does, and appends one line to the audit ledger (default <dir>/audit/ledger.jsonl) with it,
 //     the run's result and every raw miss, a failure in a test the selection would have skipped.
 //     The ledger is never rewritten. Each miss is labelled likely flaky, likely regression or
 //     unclear from the test's earlier main runs (audits with no pull request number), in a file
 //     of its own (default classifications.jsonl beside the ledger). See src/audit.ts and
-//     src/classify.ts.
+//     src/classify.ts. In selective mode, a pull request that isn't sampled for audit ran only its
+//     selection, so it adds nothing.
 //
 //   npx niddy doctor [--config <file>] [--run <name>]
 //     Checks the project's niddy setup and the last run's records. See src/doctor.ts.
@@ -66,10 +71,13 @@ Usage:
          [--build-input <file>] [--build-env <name>]     more files and env vars the build reads
   npx niddy select --base <branch> [--json]              list the tests this branch's changes can affect
          [--run [-- <playwright args>]]                  and run them with Playwright, exiting with its code
+         [--mode shadow|selective] [--pr <number>]       shadow (the default) runs everything; selective runs
+                                                         the selection, or everything on a sampled pull request
          [--config <file>]                               settings (default: niddy.config.ts here)
          [--playwright-config <file>]                    the Playwright config to list and run the suite with
   npx niddy audit --base <branch> [--run <name>]         after a full run: log what selection would have
          [--ledger <file>] [--pr <number>] [--json]      skipped, and any failure in it, to the ledger
+         [--mode shadow|selective]                       (a pull request selective mode didn't sample is skipped)
   npx niddy doctor [--config <file>] [--run <name>]      check the setup and the last run's records
   npx niddy help                                         show this message
 
@@ -269,9 +277,13 @@ function playwright(extra) {
  * are compared with the map: if they ran on another browser or the build wrote its source maps
  * another way, the map didn't fit, and the whole suite runs after all.
  */
-async function runSelection(selection, found) {
+async function runSelection(selection, found, plan) {
   if (selection.runAll.length) {
     console.log('niddy select: running the whole suite.\n');
+    return playwright([]);
+  }
+  if (plan.runs === 'everything') {
+    console.log(`niddy select: ${plan.reason}.\n`);
     return playwright([]);
   }
   if (!selection.tests.length && !selection.files.length) {
@@ -303,6 +315,28 @@ async function runSelection(selection, found) {
   for (const m of mismatches) console.log(`  - ${m.reason} [${m.rule}]`);
   console.log('');
   return playwright([]);
+}
+
+/**
+ * The run plan (src/sampling.ts): the mode from --mode or the config, and the pull request from
+ * --pr, NIDDY_PR_NUMBER or GitHub's event.
+ */
+async function planFor(command, config) {
+  const { MODES } = await import('../src/config.ts');
+  const { pullRequestFromEnv } = await import('../src/overrides.ts');
+  const { runPlan } = await import('../src/sampling.ts');
+  const mode = flag('mode', config.mode);
+  if (!MODES.includes(mode)) {
+    console.error(`niddy ${command}: --mode takes ${MODES.join(' or ')}, not "${mode}".`);
+    process.exit(1);
+  }
+  const pr = flag('pr');
+  const pullRequest = pr !== undefined ? Number(pr) : pullRequestFromEnv().number;
+  if (pr !== undefined && !(Number.isInteger(pullRequest) && pullRequest > 0)) {
+    console.error(`niddy ${command}: --pr takes a pull request number, not "${pr}".`);
+    process.exit(1);
+  }
+  return { mode, pullRequest, share: config.auditShare, ...runPlan(mode, pullRequest, config.auditShare) };
 }
 
 /**
@@ -406,6 +440,7 @@ async function select() {
     process.exit(1);
   }
   const { base, found, changes, selection, config } = await makeSelection('select');
+  const plan = await planFor('select', config);
   const { formatSelection } = await import('../src/select.ts');
 
   const where = found.found
@@ -414,11 +449,12 @@ async function select() {
   if (rest.includes('--json')) {
     const map = found.found ? { commit: found.mapCommit, commitsBack: found.commitsBack, file: shown(found.file) } : null;
     const configFile = config.file ? shown(config.file) : null;
-    console.log(JSON.stringify({ base, mergeBase: found.mergeBase, map, config: configFile, changes, ...selection }, null, 2));
+    console.log(JSON.stringify({ base, mergeBase: found.mergeBase, map, config: configFile, plan, changes, ...selection }, null, 2));
   } else {
     console.log(formatSelection(selection, changes, `against ${base}, ${where}`));
+    console.log(`${plan.reason}.`);
   }
-  if (rest.includes('--run')) process.exitCode = await runSelection(selection, found);
+  if (rest.includes('--run')) process.exitCode = await runSelection(selection, found, plan);
 }
 
 /**
@@ -429,18 +465,17 @@ async function audit() {
   const { appendToLedger, auditedTests, LEDGER_SCHEMA, LedgerError, lineHash, rawMisses, readLedger, results, suiteResult } = await import('../src/audit.ts');
   const { CLASSIFICATION_SCHEMA, classifyMiss, missCounts } = await import('../src/classify.ts');
   const { auditStats, percent } = await import('../src/confidence.ts');
-  const { pullRequestFromEnv } = await import('../src/overrides.ts');
   const { run, records } = loadRun();
-  const { base, found, selection } = await makeSelection('audit');
+  const { base, found, selection, config } = await makeSelection('audit');
+  const plan = await planFor('audit', config);
+  if (!plan.audited) {
+    console.log(`niddy audit: ${plan.reason}, which isn't a full run to audit. Nothing added to the ledger.`);
+    return;
+  }
+  const { pullRequest } = plan;
   const commit = cm.gitState(process.cwd()).commit;
   if (!commit) {
     console.error('niddy audit: no git commit found here.');
-    process.exit(1);
-  }
-  const pr = flag('pr');
-  const pullRequest = pr !== undefined ? Number(pr) : pullRequestFromEnv().number;
-  if (pr !== undefined && !(Number.isInteger(pullRequest) && pullRequest > 0)) {
-    console.error(`niddy audit: --pr takes a pull request number, not "${pr}".`);
     process.exit(1);
   }
   const tests = auditedTests(records);

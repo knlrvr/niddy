@@ -5,6 +5,8 @@
 //     alwaysRunTags: ['@smoke', '@critical'],
 //     docs: [...defaultDocs, 'handbook/**'],
 //     runEverything: ['src/theme/**'],
+//     mode: 'selective',
+//     auditShare: 0.1,
 //   });
 //
 // Globs match paths from the top of the repository: `*` and `?` within one folder, `**` across
@@ -32,14 +34,25 @@ export type NiddyConfig = {
   docs?: string[];
   /** Globs for files that run the whole suite when they change. Default: none. */
   runEverything?: string[];
+  /**
+   * What `niddy select --run` runs. 'shadow' (the default, for a new repo) works out and reports
+   * the selection but runs the whole suite, so every run can be audited; 'selective' runs the
+   * selection, except on a pull request sampled for audit.
+   */
+  mode?: Mode;
+  /** In selective mode, the share of pull requests audited with a full run, from 0 to 1. Default: 0.1. */
+  auditShare?: number;
 };
+
+export type Mode = 'shadow' | 'selective';
+export const MODES: readonly Mode[] = ['shadow', 'selective'];
 
 export type ResolvedConfig = Required<{ [K in keyof NiddyConfig]: NonNullable<NiddyConfig[K]> }> & {
   /** The config file it came from, or null for the defaults. */
   file: string | null;
 };
 
-export const defaults: ResolvedConfig = { alwaysRunTags: ['@smoke'], docs: [...defaultDocs], runEverything: [], file: null };
+export const defaults: ResolvedConfig = { alwaysRunTags: ['@smoke'], docs: [...defaultDocs], runEverything: [], mode: 'shadow', auditShare: 0.1, file: null };
 
 /** Types a config. Returns it unchanged. */
 export function defineConfig(config: NiddyConfig): NiddyConfig {
@@ -56,7 +69,11 @@ function check(config: unknown, file: string): NiddyConfig {
   const known = Object.keys(defaults).filter((k) => k !== 'file');
   for (const [key, value] of Object.entries(config as object)) {
     if (!known.includes(key)) fail(`unknown setting "${key}". niddy knows: ${known.join(', ')}.`);
-    if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) fail(`${key} must be a list of strings.`);
+    if (key === 'mode') {
+      if (!MODES.includes(value)) fail(`mode must be ${MODES.map((m) => `'${m}'`).join(' or ')}, not ${JSON.stringify(value)}.`);
+    } else if (key === 'auditShare') {
+      if (typeof value !== 'number' || !(value >= 0 && value <= 1)) fail(`auditShare must be a number from 0 to 1, such as 0.1 for 10% of pull requests, not ${JSON.stringify(value)}.`);
+    } else if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) fail(`${key} must be a list of strings.`);
   }
   const tags = (config as NiddyConfig).alwaysRunTags ?? [];
   for (const tag of tags) if (!tag.startsWith('@')) fail(`alwaysRunTags: "${tag}" must start with @, as Playwright's tags do.`);
@@ -66,13 +83,15 @@ function check(config: unknown, file: string): NiddyConfig {
 /** Loads `file`, or the first niddy.config.* in `cwd`, over the defaults. No file means the defaults. */
 export async function loadConfig(cwd: string, file?: string): Promise<ResolvedConfig> {
   const found = file ? path.resolve(cwd, file) : CONFIG_FILES.map((f) => path.join(cwd, f)).find((f) => fs.existsSync(f));
-  if (!found) return { ...defaults, docs: [...defaults.docs], runEverything: [] };
+  if (!found) return { ...defaults, alwaysRunTags: [...defaults.alwaysRunTags], docs: [...defaults.docs], runEverything: [] };
   if (!fs.existsSync(found)) throw new Error(`No config file at ${found}.`);
   const config = check(((await import(pathToFileURL(found).href)) as { default?: unknown }).default, path.relative(cwd, found) || found);
   return {
     alwaysRunTags: config.alwaysRunTags ?? defaults.alwaysRunTags,
     docs: config.docs ?? [...defaults.docs],
     runEverything: config.runEverything ?? [],
+    mode: config.mode ?? defaults.mode,
+    auditShare: config.auditShare ?? defaults.auditShare,
     file: found,
   };
 }
