@@ -57,7 +57,7 @@ export type Selection = {
 // Playwright's default testMatch: **/*.@(spec|test).?(c|m)[jt]s?(x)
 const TEST_FILE = /\.(spec|test)\.[cm]?[jt]sx?$/;
 
-const describe = (c: ChangedFile) =>
+export const describeChange = (c: ChangedFile) =>
   c.status === 'renamed' ? `${c.oldPath} (renamed to ${c.path})` : `${c.path} (${c.status})`;
 
 const MARKDOWN = /\.(md|markdown)$/i;
@@ -105,11 +105,11 @@ function linkThroughImporters(
     const file = queue.shift()!;
     if (file !== start) {
       if (isTestFile(file)) {
-        testFiles.set(file, `it imports ${describe(change)}${chain(file)}`);
+        testFiles.set(file, `it imports ${describeChange(change)}${chain(file)}`);
         continue;
       }
       if (map.files[file]?.length) {
-        const reason = `touched ${file}, which imports ${describe(change)}${chain(file)}`;
+        const reason = `touched ${file}, which imports ${describeChange(change)}${chain(file)}`;
         for (const id of map.files[file]) if (!tests.has(id)) tests.set(id, reason);
         continue;
       }
@@ -117,15 +117,15 @@ function linkThroughImporters(
       const rule = ruleFor(file);
       if (rule) {
         const why = rule.reason.slice(rule.reason.indexOf(': ') + 2);
-        return { ok: false, reason: { rule: rule.rule, reason: `${describe(change)} is imported${chain(file)} by ${file}: ${why}` } };
+        return { ok: false, reason: { rule: rule.rule, reason: `${describeChange(change)} is imported${chain(file)} by ${file}: ${why}` } };
       }
     }
     const importers = importersOf(file);
     if (importers.length === 0) {
       const why =
         file === start
-          ? `${describe(change)} isn't in the map, and nothing in the project imports it`
-          : `${describe(change)} is imported${chain(file)} by ${file}, which no test ran and nothing imports`;
+          ? `${describeChange(change)} isn't in the map, and nothing in the project imports it`
+          : `${describeChange(change)} is imported${chain(file)} by ${file}, which no test ran and nothing imports`;
       return { ok: false, reason: { rule: 'not-in-map', reason: why } };
     }
     for (const importer of importers) {
@@ -193,7 +193,7 @@ export function selectTests(
       }
       codeChanged = true;
       if (change.status === 'deleted' || !options.importersOf) {
-        runAll.push({ rule: 'not-in-map', reason: `${describe(change)} isn't in the map, so niddy can't tell which tests it affects` });
+        runAll.push({ rule: 'not-in-map', reason: `${describeChange(change)} isn't in the map, so niddy can't tell which tests it affects` });
         continue;
       }
       // Importers have project paths only, so the config's globs (from the repo root) don't apply to them.
@@ -208,7 +208,7 @@ export function selectTests(
       continue;
     }
     codeChanged = true;
-    const reason = change.status === 'deleted' ? `touched ${change.path}, which this pull request deletes` : `touched ${describe(change)}`;
+    const reason = change.status === 'deleted' ? `touched ${change.path}, which this pull request deletes` : `touched ${describeChange(change)}`;
     for (const id of touchedBy) add(id, reason);
   }
 
@@ -241,7 +241,7 @@ export function selectTests(
 export function formatSelection(s: Selection, changes: ChangedFile[], header: string): string {
   const out = [`niddy select: ${header}`, ''];
   const ignoredWhy = new Map(s.ignored.map((i) => [i.file, i.reason]));
-  out.push(`${changes.length} changed file(s):`, ...changes.map((c) => `  ${describe(c)}${ignoredWhy.has(c.path) ? `: ${ignoredWhy.get(c.path)}, adds no tests` : ''}`), '');
+  out.push(`${changes.length} changed file(s):`, ...changes.map((c) => `  ${describeChange(c)}${ignoredWhy.has(c.path) ? `: ${ignoredWhy.get(c.path)}, adds no tests` : ''}`), '');
   if (s.runAll.length) {
     // With no map there's nothing to count the suite from.
     out.push(s.total ? `Run all ${s.total} tests:` : 'Run every test:', ...s.runAll.map((r) => `  - ${r.reason} [${r.rule}]`), '');
