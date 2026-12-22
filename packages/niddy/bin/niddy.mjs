@@ -23,6 +23,12 @@
 //     `playwright test --list`: serial groups, files with hooks, and setup projects (src/expand.ts).
 //     See src/select.ts.
 //
+//   npx niddy audit --base <branch> [--run <name>] [--dir <path>] [--ledger <file>] [--pr <number>] [--json]
+//     After a full-suite run: picks the selection niddy would have made against <branch>, as select
+//     does, and appends one line to the audit ledger (default <dir>/audit/ledger.jsonl) with it,
+//     the run's result and every raw miss, a failure in a test the selection would have skipped.
+//     The ledger is never rewritten. See src/audit.ts.
+//
 //   npx niddy doctor [--config <file>] [--run <name>]
 //     Checks the project's niddy setup and the last run's records. See src/doctor.ts.
 
@@ -58,6 +64,8 @@ Usage:
          [--run [-- <playwright args>]]                  and run them with Playwright, exiting with its code
          [--config <file>]                               settings (default: niddy.config.ts here)
          [--playwright-config <file>]                    the Playwright config to list and run the suite with
+  npx niddy audit --base <branch> [--run <name>]         after a full run: log what selection would have
+         [--ledger <file>] [--pr <number>] [--json]      skipped, and any failure in it, to the ledger
   npx niddy doctor [--config <file>] [--run <name>]      check the setup and the last run's records
   npx niddy help                                         show this message
 
@@ -293,16 +301,17 @@ async function runSelection(selection, found) {
   return playwright([]);
 }
 
-async function select() {
+/**
+ * The selection for this branch against --base, as `niddy select` makes it: the map, the changed
+ * files, the safety rules, overrides and compatibility checks, then the suite's structure. The
+ * command name is for messages.
+ */
+async function makeSelection(command) {
   doctorModule = await import('../src/doctor.ts');
   expandModule = await import('../src/expand.ts');
   const base = flag('base');
-  if (rest.includes('--run') && rest.includes('--json')) {
-    console.error('niddy select: --run prints Playwright\'s output, so it can\'t be combined with --json.');
-    process.exit(1);
-  }
   if (!base) {
-    console.error('Pass --base <branch>: the branch the pull request merges into, such as main or origin/main.');
+    console.error(`niddy ${command}: pass --base <branch>: the branch the pull request merges into, such as main or origin/main.`);
     process.exit(1);
   }
   const { FindMapError, findMapForBase } = await import('../src/find-map.ts');
@@ -314,7 +323,7 @@ async function select() {
   try {
     config = await loadConfig(process.cwd(), flag('config'));
   } catch (e) {
-    console.error(`niddy select: ${e.message}`);
+    console.error(`niddy ${command}: ${e.message}`);
     process.exit(1);
   }
 
@@ -323,7 +332,7 @@ async function select() {
     found = findMapForBase(base, { dir: flag('dir', '.niddy') });
   } catch (e) {
     if (!(e instanceof FindMapError)) throw e;
-    console.error(`niddy select: ${e.message}`);
+    console.error(`niddy ${command}: ${e.message}`);
     process.exit(1);
   }
   // Files the map doesn't know are linked through their importers, from a scan of the project.
@@ -383,7 +392,17 @@ async function select() {
     const expanded = expand(selection, imports, browserBranches);
     if (expanded) Object.assign(selection, expanded);
   }
-  for (const note of found.skipped) console.error(`niddy select: skipped a map it couldn't read: ${note}`);
+  for (const note of found.skipped) console.error(`niddy ${command}: skipped a map it couldn't read: ${note}`);
+  return { base, found, changes, selection, config };
+}
+
+async function select() {
+  if (rest.includes('--run') && rest.includes('--json')) {
+    console.error('niddy select: --run prints Playwright\'s output, so it can\'t be combined with --json.');
+    process.exit(1);
+  }
+  const { base, found, changes, selection, config } = await makeSelection('select');
+  const { formatSelection } = await import('../src/select.ts');
 
   const where = found.found
     ? `map of ${found.mapCommit.slice(0, 12)}${found.commitsBack ? `, ${found.commitsBack} commit(s) before the merge base ${found.mergeBase.slice(0, 12)}` : ' (the merge base)'}`
@@ -398,6 +417,71 @@ async function select() {
   if (rest.includes('--run')) process.exitCode = await runSelection(selection, found);
 }
 
+/**
+ * Audits a full-suite run: the selection niddy would have made against --base, the run's result,
+ * and every failure in a test the selection would have skipped, appended to the ledger.
+ */
+async function audit() {
+  const { appendToLedger, auditedTests, LEDGER_SCHEMA, LedgerError, rawMisses, suiteResult } = await import('../src/audit.ts');
+  const { pullRequestFromEnv } = await import('../src/overrides.ts');
+  const { run, records } = loadRun();
+  const { base, found, selection } = await makeSelection('audit');
+  const commit = cm.gitState(process.cwd()).commit;
+  if (!commit) {
+    console.error('niddy audit: no git commit found here.');
+    process.exit(1);
+  }
+  const pr = flag('pr');
+  const pullRequest = pr !== undefined ? Number(pr) : pullRequestFromEnv().number;
+  if (pr !== undefined && !(Number.isInteger(pullRequest) && pullRequest > 0)) {
+    console.error(`niddy audit: --pr takes a pull request number, not "${pr}".`);
+    process.exit(1);
+  }
+  const tests = auditedTests(records);
+  const misses = rawMisses(selection, tests);
+  const entry = {
+    schema: LEDGER_SCHEMA,
+    recordedAt: new Date().toISOString(),
+    commit,
+    base,
+    mergeBase: found.mergeBase,
+    mapCommit: found.found ? found.mapCommit : null,
+    pullRequest,
+    run,
+    selection: {
+      runAll: selection.runAll.map(({ rule, reason }) => ({ rule, reason })),
+      tests: selection.tests.map((t) => t.id),
+      files: selection.files.map((f) => f.file),
+      total: selection.total,
+    },
+    suite: suiteResult(tests),
+    misses,
+  };
+  const ledger = path.resolve(flag('ledger', path.join(flag('dir', '.niddy'), 'audit', 'ledger.jsonl')));
+  try {
+    appendToLedger(ledger, entry);
+  } catch (e) {
+    if (!(e instanceof LedgerError)) throw e;
+    console.error(`niddy audit: won't add to a ledger that was changed. ${e.message}\nLedger lines are never rewritten; restore the file from where it's kept.`);
+    process.exit(1);
+  }
+  if (rest.includes('--json')) {
+    console.log(JSON.stringify(entry, null, 2));
+    return;
+  }
+  const { suite } = entry;
+  const would = selection.runAll.length
+    ? `would have run the whole suite (${[...new Set(selection.runAll.map((r) => r.rule))].join(', ')})`
+    : `would have run ${selection.tests.length} test(s) and ${selection.files.length} whole file(s)`;
+  console.log(
+    `niddy audit: run "${run}" at ${commit.slice(0, 12)}${pullRequest ? ` (pull request #${pullRequest})` : ''}: ${suite.tests} tests, ${suite.failed} failed, ${suite.flaky} flaky. ` +
+      `Against ${base}, niddy ${would}.`,
+  );
+  console.log(misses.length ? `${misses.length} raw miss(es), failures in tests niddy would have skipped:` : '0 raw misses.');
+  for (const t of misses) console.log(`  ${t.file} › ${t.titlePath.join(' › ')}${t.project ? ` [${t.project}]` : ''}: ${t.attempts.join(', ')}`);
+  console.log(`Added to ${shown(ledger)}.`);
+}
+
 switch (command) {
   case 'map':
     map();
@@ -407,6 +491,9 @@ switch (command) {
     break;
   case 'select':
     await select();
+    break;
+  case 'audit':
+    await audit();
     break;
   case 'doctor': {
     const { runDoctor } = await import('../src/doctor.ts');

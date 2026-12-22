@@ -11,7 +11,7 @@ import { overrides, parseLabels, pullRequestFromEnv } from '../src/overrides.ts'
 const dirs: string[] = [];
 after(() => dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
 
-const none = { title: null, labels: [] };
+const none = { title: null, labels: [], number: null };
 
 describe('overrides', () => {
   test('[run-all] in a commit message, in any case, names the commit', () => {
@@ -53,14 +53,15 @@ describe('pullRequestFromEnv', () => {
   };
 
   test('reads the title and labels from the NIDDY_ variables', () => {
-    assert.deepEqual(pullRequestFromEnv({ NIDDY_PR_TITLE: 'A title', NIDDY_PR_LABELS: 'a,b' }), { title: 'A title', labels: ['a', 'b'] });
+    assert.deepEqual(pullRequestFromEnv({ NIDDY_PR_TITLE: 'A title', NIDDY_PR_LABELS: 'a,b', NIDDY_PR_NUMBER: '42' }), { title: 'A title', labels: ['a', 'b'], number: 42 });
+    assert.equal(pullRequestFromEnv({ NIDDY_PR_NUMBER: 'abc' }).number, null);
     assert.deepEqual(pullRequestFromEnv({}), none);
   });
 
   test("reads GitHub's pull request event when they aren't set, and the variables win when they are", () => {
-    const file = event({ pull_request: { title: 'From GitHub', labels: [{ name: 'niddy: run-all' }] } });
-    assert.deepEqual(pullRequestFromEnv({ GITHUB_EVENT_PATH: file }), { title: 'From GitHub', labels: ['niddy: run-all'] });
-    assert.deepEqual(pullRequestFromEnv({ GITHUB_EVENT_PATH: file, NIDDY_PR_TITLE: 'Mine', NIDDY_PR_LABELS: '' }), { title: 'Mine', labels: [] });
+    const file = event({ pull_request: { number: 7, title: 'From GitHub', labels: [{ name: 'niddy: run-all' }] } });
+    assert.deepEqual(pullRequestFromEnv({ GITHUB_EVENT_PATH: file }), { title: 'From GitHub', labels: ['niddy: run-all'], number: 7 });
+    assert.deepEqual(pullRequestFromEnv({ GITHUB_EVENT_PATH: file, NIDDY_PR_TITLE: 'Mine', NIDDY_PR_LABELS: '', NIDDY_PR_NUMBER: '9' }), { title: 'Mine', labels: [], number: 9 });
   });
 
   test('a push event, or an event file that is missing, gives nothing', () => {

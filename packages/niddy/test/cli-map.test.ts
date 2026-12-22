@@ -150,7 +150,7 @@ test('niddy select lists the tests a change touched, with reasons, and runs ever
 
     const usage = select();
     assert.equal(usage.status, 1);
-    assert.match(usage.stderr, /Pass --base <branch>/);
+    assert.match(usage.stderr, /niddy select: pass --base <branch>/);
 
     fs.writeFileSync(path.join(repo, 'src', 'price.ts'), 'price 2');
     const noMap = select('--base', 'HEAD');
@@ -290,6 +290,61 @@ test('shows the total', () => { throw new Error('the total is wrong'); });
     const everything = select('--base', 'HEAD', '--run');
     assert.match(everything.stdout, /running the whole suite/);
     assert.match(everything.stdout, /1 failed[\s\S]*1 passed/);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('niddy audit adds a line per audit to the ledger and never changes one already there', () => {
+  const { repo, head, recordRun } = selectRepo();
+  try {
+    recordRun();
+    // A full-suite run on the branch: the test the change doesn't touch fails.
+    const runDir = path.join(repo, '.niddy', 'runs', 'full');
+    fs.mkdirSync(runDir, { recursive: true });
+    fs.writeFileSync(path.join(runDir, '0.json'), JSON.stringify(record('t-flaky', 'adds a reel', 0, 'passed', ['src/cart.ts', 'src/price.ts'])));
+    fs.writeFileSync(path.join(runDir, '1.json'), JSON.stringify(record('t-steady', 'shows the total', 0, 'failed', ['src/cart.ts'])));
+    const ledger = path.join(repo, '.niddy', 'audit', 'ledger.jsonl');
+    const audit = (env: NodeJS.ProcessEnv = {}) =>
+      spawnSync(process.execPath, [cli, 'audit', '--base', 'HEAD', '--run', 'full'], { cwd: repo, encoding: 'utf8', env: { ...quietEnv, ...env } });
+
+    fs.writeFileSync(path.join(repo, 'src', 'price.ts'), 'price 2');
+    const first = audit();
+    assert.equal(first.status, 0, first.stderr);
+    assert.match(first.stdout, /2 tests, 1 failed, 0 flaky\. Against HEAD, niddy would have run 1 test\(s\) and 0 whole file\(s\)\./);
+    assert.match(first.stdout, /1 raw miss\(es\), failures in tests niddy would have skipped:\n {2}tests\/cart\.spec\.ts › shows the total: failed/);
+    assert.match(first.stdout, /Added to \.niddy\/audit\/ledger\.jsonl/);
+    const written = fs.readFileSync(ledger, 'utf8');
+
+    // A later audit of a pull request, and one where the change reaches the failing test too.
+    assert.equal(audit({ NIDDY_PR_NUMBER: '12' }).status, 0);
+    fs.writeFileSync(path.join(repo, 'src', 'cart.ts'), 'cart 2');
+    const later = audit();
+    assert.equal(later.status, 0, later.stderr);
+    assert.match(later.stdout, /0 raw misses\./);
+
+    const text = fs.readFileSync(ledger, 'utf8');
+    assert.ok(text.startsWith(written), 'the first line is unchanged');
+    const entries = text.trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(
+      entries.map((e) => [e.commit, e.mapCommit, e.pullRequest, e.selection.tests, e.misses.map((m: { id: string }) => m.id)]),
+      [
+        [head, head, null, ['t-flaky'], ['t-steady']],
+        [head, head, 12, ['t-flaky'], ['t-steady']],
+        [head, head, null, ['t-flaky', 't-steady'], []],
+      ],
+    );
+    assert.deepEqual(entries[0].suite, { tests: 2, passed: 1, failed: 1, flaky: 0, skipped: 0 });
+
+    // Erasing the first audit's miss by hand: the next audit refuses and leaves the file alone.
+    const tampered = text.replace('"misses":[{"id":"t-steady"', '"misses":[{"id":"t-other"');
+    fs.writeFileSync(ledger, tampered);
+    const refused = audit();
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /won't add to a ledger that was changed\. .*line 2, doesn't follow line 1: line 1 was changed/);
+    assert.equal(fs.readFileSync(ledger, 'utf8'), tampered);
+
+    assert.match(spawnSync(process.execPath, [cli, 'audit', '--base', 'HEAD', '--run', 'full', '--pr', 'x'], { cwd: repo, encoding: 'utf8', env: quietEnv }).stderr, /--pr takes a pull request number/);
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
   }
