@@ -26,7 +26,7 @@ import type { CoverageMap, MapTest } from './coverage-map.ts';
 import { safetyRule, type SafetyRule } from './safety.ts';
 
 /** Why the whole suite runs: a safety rule, a file the map doesn't know, or no map at all. */
-export type RunAllReason = { rule: SafetyRule | 'not-in-map' | 'no-map'; reason: string };
+export type RunAllReason = { rule: SafetyRule | 'not-in-map' | 'no-map' | 'no-listing'; reason: string };
 
 export type SelectedTest = {
   id: string;

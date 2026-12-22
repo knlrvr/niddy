@@ -15,11 +15,13 @@
 //     the directory the tests ran in. --build-input and --build-env add files and environment
 //     variables the build reads; environment values are hashed, never stored.
 //
-//   npx niddy select --base <branch> [--dir <path>] [--config <file>] [--json]
+//   npx niddy select --base <branch> [--dir <path>] [--config <file>] [--playwright-config <file>] [--json]
 //     Picks the tests a pull request can affect: finds the map at its merge base with <branch>
 //     (or the newest one before it), lists the files changed since, and looks each one up. Every
 //     selected test has its reasons. Settings come from niddy.config.ts here, if there is one
-//     (see src/config.ts). See src/select.ts.
+//     (see src/config.ts). The selection then grows by the suite's structure, from
+//     `playwright test --list`: serial groups, files with hooks, and setup projects (src/expand.ts).
+//     See src/select.ts.
 //
 //   npx niddy doctor [--config <file>] [--run <name>]
 //     Checks the project's niddy setup and the last run's records. See src/doctor.ts.
@@ -49,6 +51,7 @@ Usage:
          [--build-input <file>] [--build-env <name>]     more files and env vars the build reads
   npx niddy select --base <branch> [--json]              list the tests this branch's changes can affect
          [--config <file>]                               settings (default: niddy.config.ts here)
+         [--playwright-config <file>]                    the Playwright config to list the suite with
   npx niddy doctor [--config <file>] [--run <name>]      check the setup and the last run's records
   npx niddy help                                         show this message
 
@@ -176,7 +179,57 @@ function record() {
   if (m.meta.dirty) console.log('The working tree has uncommitted changes, so this map may not match the commit.');
 }
 
+/**
+ * Grows a selection by the suite's structure (src/expand.ts), or turns it into a full run if
+ * Playwright can't list the suite.
+ */
+function expand(selection, imports) {
+  const { listProject } = doctorModule;
+  const { expandSelection, testFileTraits } = expandModule;
+  let listing;
+  try {
+    listing = listProject(process.cwd(), flag('playwright-config'));
+  } catch (e) {
+    // The first line that names the error, after the doctor's own header line.
+    const lines = e.message.split('\n').map((l) => l.trim()).filter(Boolean);
+    const detail = lines.find((l) => /error/i.test(l) && !l.startsWith("Playwright couldn't")) ?? lines.at(-1);
+    const reason = `Playwright couldn't list the suite, so niddy can't tell how its tests depend on each other: ${detail}`;
+    return { tests: [], files: [], runAll: [{ rule: 'no-listing', reason }] };
+  }
+  const traits = new Map();
+  const traitsOf = (file) => {
+    if (!traits.has(file)) {
+      // The project files it imports, directly or not, where worker fixtures may be defined.
+      const helpers = [];
+      const seen = new Set([file]);
+      const queue = [file];
+      while (queue.length) {
+        for (const next of imports.importsOf(queue.shift())) {
+          if (seen.has(next)) continue;
+          seen.add(next);
+          queue.push(next);
+          try {
+            helpers.push({ file: next, text: fs.readFileSync(next, 'utf8') });
+          } catch {}
+        }
+      }
+      let text = '';
+      try {
+        text = fs.readFileSync(file, 'utf8');
+      } catch {}
+      traits.set(file, testFileTraits(text, helpers));
+    }
+    return traits.get(file);
+  };
+  return expandSelection(selection, listing, traitsOf, process.cwd());
+}
+
+let doctorModule;
+let expandModule;
+
 async function select() {
+  doctorModule = await import('../src/doctor.ts');
+  expandModule = await import('../src/expand.ts');
   const base = flag('base');
   if (!base) {
     console.error('Pass --base <branch>: the branch the pull request merges into, such as main or origin/main.');
@@ -219,6 +272,10 @@ async function select() {
   const selection = found.found
     ? selectTests(found.map, changes, config, { read: readChanged, importersOf: (file) => imports.importersOf(file) })
     : { runAll: [{ rule: 'no-map', reason: `${found.reason} Record one on ${base} with niddy record.` }], tests: [], files: [], ignored: [], total: 0 };
+  if (found.found && !selection.runAll.length) {
+    const expanded = expand(selection, imports);
+    if (expanded) Object.assign(selection, expanded);
+  }
   for (const note of found.skipped) console.error(`niddy select: skipped a map it couldn't read: ${note}`);
 
   const where = found.found
