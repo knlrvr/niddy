@@ -23,11 +23,15 @@
 //     `playwright test --list`: serial groups, files with hooks, and setup projects (src/expand.ts).
 //     See src/select.ts.
 //
-//   npx niddy audit --base <branch> [--run <name>] [--dir <path>] [--ledger <file>] [--pr <number>] [--json]
+//   npx niddy audit --base <branch> [--run <name>] [--dir <path>] [--ledger <file>] [--classifications <file>]
+//                   [--pr <number>] [--json]
 //     After a full-suite run: picks the selection niddy would have made against <branch>, as select
 //     does, and appends one line to the audit ledger (default <dir>/audit/ledger.jsonl) with it,
 //     the run's result and every raw miss, a failure in a test the selection would have skipped.
-//     The ledger is never rewritten. See src/audit.ts.
+//     The ledger is never rewritten. Each miss is labelled likely flaky, likely regression or
+//     unclear from the test's earlier main runs (audits with no pull request number), in a file
+//     of its own (default classifications.jsonl beside the ledger). See src/audit.ts and
+//     src/classify.ts.
 //
 //   npx niddy doctor [--config <file>] [--run <name>]
 //     Checks the project's niddy setup and the last run's records. See src/doctor.ts.
@@ -422,7 +426,8 @@ async function select() {
  * and every failure in a test the selection would have skipped, appended to the ledger.
  */
 async function audit() {
-  const { appendToLedger, auditedTests, LEDGER_SCHEMA, LedgerError, rawMisses, suiteResult } = await import('../src/audit.ts');
+  const { appendToLedger, auditedTests, LEDGER_SCHEMA, LedgerError, lineHash, rawMisses, readLedger, results, suiteResult } = await import('../src/audit.ts');
+  const { CLASSIFICATION_SCHEMA, classifyMiss, missCounts } = await import('../src/classify.ts');
   const { pullRequestFromEnv } = await import('../src/overrides.ts');
   const { run, records } = loadRun();
   const { base, found, selection } = await makeSelection('audit');
@@ -455,18 +460,40 @@ async function audit() {
       total: selection.total,
     },
     suite: suiteResult(tests),
+    results: results(tests),
     misses,
   };
   const ledger = path.resolve(flag('ledger', path.join(flag('dir', '.niddy'), 'audit', 'ledger.jsonl')));
+  const classificationsFile = path.resolve(flag('classifications', path.join(path.dirname(ledger), 'classifications.jsonl')));
+  // Both files are checked before either is written, so a refusal writes nothing.
+  let before;
+  let classified;
+  let line;
   try {
-    appendToLedger(ledger, entry);
+    before = readLedger(ledger);
+    readLedger(classificationsFile);
+    line = appendToLedger(ledger, entry);
+    // Each miss's label, from the main runs before this one, beside the ledger, never in it.
+    classified = misses.map((m) => ({ miss: m, ...classifyMiss(m, before.entries) }));
+    for (const { miss, label, reason, evidence } of classified) {
+      appendToLedger(classificationsFile, {
+        schema: CLASSIFICATION_SCHEMA,
+        classifiedAt: entry.recordedAt,
+        ledgerLine: lineHash(line),
+        test: miss.id,
+        label,
+        reason,
+        evidence,
+      });
+    }
   } catch (e) {
     if (!(e instanceof LedgerError)) throw e;
     console.error(`niddy audit: won't add to a ledger that was changed. ${e.message}\nLedger lines are never rewritten; restore the file from where it's kept.`);
     process.exit(1);
   }
+  const counts = missCounts([...before.lines, line], [...before.entries, entry], readLedger(classificationsFile).entries, lineHash);
   if (rest.includes('--json')) {
-    console.log(JSON.stringify(entry, null, 2));
+    console.log(JSON.stringify({ ...entry, classifications: classified.map(({ miss, ...c }) => ({ test: miss.id, ...c })), ledger: counts }, null, 2));
     return;
   }
   const { suite } = entry;
@@ -478,8 +505,15 @@ async function audit() {
       `Against ${base}, niddy ${would}.`,
   );
   console.log(misses.length ? `${misses.length} raw miss(es), failures in tests niddy would have skipped:` : '0 raw misses.');
-  for (const t of misses) console.log(`  ${t.file} › ${t.titlePath.join(' › ')}${t.project ? ` [${t.project}]` : ''}: ${t.attempts.join(', ')}`);
-  console.log(`Added to ${shown(ledger)}.`);
+  for (const { miss: t, label, reason } of classified) {
+    console.log(`  ${t.file} › ${t.titlePath.join(' › ')}${t.project ? ` [${t.project}]` : ''}: ${t.attempts.join(', ')}. ${label[0].toUpperCase()}${label.slice(1)}: ${reason}.`);
+  }
+  // The raw count first, always, with the labels beside it.
+  console.log(
+    `Ledger: ${counts.raw} raw miss${counts.raw === 1 ? '' : 'es'} across ${counts.audits} audit${counts.audits === 1 ? '' : 's'}` +
+      (counts.raw ? ` (${counts['likely flaky']} likely flaky, ${counts['likely regression']} likely regression, ${counts.unclear} unclear).` : '.'),
+  );
+  console.log(`Added to ${shown(ledger)}${classified.length ? ` and ${shown(classificationsFile)}` : ''}.`);
 }
 
 switch (command) {

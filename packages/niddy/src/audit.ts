@@ -7,7 +7,8 @@
 // drops one, and a raw miss stays on record whatever is learned about it later (classifying it
 // as likely flaky is a separate record). Each line carries the SHA-256 of the line before it, so
 // an edit to an earlier line breaks the chain, and niddy refuses to append to a broken ledger
-// rather than repair it.
+// rather than repair it. The classifications of misses (src/classify.ts) go in a file of their
+// own, kept the same way.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -15,17 +16,21 @@ import path from 'node:path';
 import { testKey, type RunRecord } from './coverage-map.ts';
 import type { RunAllReason, Selection } from './select.ts';
 
-/** Version of a ledger line. Readers check it; lines of another version stay as they are. */
-export const LEDGER_SCHEMA = 1;
+/** Version of a ledger line. Lines of an older version stay as they are. */
+// 2 added `results`, each test's outcome, which makes the main runs a history to classify by.
+export const LEDGER_SCHEMA = 2;
 
 /** One test in the audited run, with every attempt's status in retry order. */
 export type AuditedTest = { id: string; file: string; titlePath: string[]; project: string; attempts: string[] };
 
-/** The full suite's result: tests whose last attempt passed after a failed one count as flaky. */
+/** A test's outcome in one run: flaky when its last attempt passed after a failed one. */
+export type TestOutcome = 'passed' | 'failed' | 'flaky' | 'skipped';
+
+/** The full suite's result, by outcome. */
 export type SuiteResult = { tests: number; passed: number; failed: number; flaky: number; skipped: number };
 
 export type LedgerEntry = {
-  schema: typeof LEDGER_SCHEMA;
+  schema: number;
   /** When the audit ran, as an ISO timestamp. */
   recordedAt: string;
   /** The commit the full suite ran on. */
@@ -42,11 +47,16 @@ export type LedgerEntry = {
   /** The selection niddy would have made. With runAll, every test counts as selected. */
   selection: { runAll: RunAllReason[]; tests: string[]; files: string[]; total: number };
   suite: SuiteResult;
+  /** Each test's outcome, by test ID. Missing from schema 1 lines. */
+  results?: Record<string, TestOutcome>;
   /** Every test the selection would have skipped that failed an attempt. */
   misses: AuditedTest[];
   /** SHA-256 of the line before, or null for the first line. */
   prev: string | null;
 };
+
+/** A line in one of niddy's append-only files: the ledger, or the classifications of its misses. */
+export type ChainLine = { schema: number; prev: string | null };
 
 /** A ledger niddy won't append to, because a line in it was changed or isn't niddy's. */
 export class LedgerError extends Error {}
@@ -67,16 +77,22 @@ export function auditedTests(records: RunRecord[]): AuditedTest[] {
 /** A failed attempt: anything that didn't pass and wasn't skipped (failed, timedOut, interrupted). */
 export const isFailure = (status: string) => status !== 'passed' && status !== 'skipped';
 
+export function outcome(t: AuditedTest): TestOutcome {
+  const last = t.attempts.at(-1) ?? 'failed';
+  if (last === 'skipped') return 'skipped';
+  if (isFailure(last)) return 'failed';
+  return t.attempts.some(isFailure) ? 'flaky' : 'passed';
+}
+
 export function suiteResult(tests: AuditedTest[]): SuiteResult {
   const result = { tests: tests.length, passed: 0, failed: 0, flaky: 0, skipped: 0 };
-  for (const t of tests) {
-    const last = t.attempts.at(-1);
-    if (last === 'skipped') result.skipped++;
-    else if (isFailure(last ?? 'failed')) result.failed++;
-    else if (t.attempts.some(isFailure)) result.flaky++;
-    else result.passed++;
-  }
+  for (const t of tests) result[outcome(t)]++;
   return result;
+}
+
+/** Each test's outcome, by test ID, for the ledger. */
+export function results(tests: AuditedTest[]): Record<string, TestOutcome> {
+  return Object.fromEntries(tests.map((t) => [t.id, outcome(t)]));
 }
 
 const sameTest = (t: { file: string; titlePath: string[]; project: string }) => `${t.project}\0${t.file}\0${t.titlePath.join('\0')}`;
@@ -98,18 +114,18 @@ export function rawMisses(selection: Selection, tests: AuditedTest[]): AuditedTe
 export const lineHash = (line: string) => crypto.createHash('sha256').update(line).digest('hex');
 
 /**
- * The ledger's lines, checked: each one is a JSON object with a schema, and names the hash of the
- * line before it. Throws a LedgerError at the first line that breaks this. A missing file is an
- * empty ledger.
+ * An append-only file's lines, checked: each one is a JSON object with a schema, and names the
+ * hash of the line before it. Throws a LedgerError at the first line that breaks this. A missing
+ * file is an empty one.
  */
-export function readLedger(file: string): { lines: string[]; entries: LedgerEntry[] } {
+export function readLedger<T extends ChainLine = LedgerEntry>(file: string): { lines: string[]; entries: T[] } {
   if (!fs.existsSync(file)) return { lines: [], entries: [] };
   const text = fs.readFileSync(file, 'utf8');
   if (text === '') return { lines: [], entries: [] };
   if (!text.endsWith('\n')) throw new LedgerError(`${file} doesn't end with a newline, so its last line may be cut short.`);
   const lines = text.slice(0, -1).split('\n');
   const entries = lines.map((line, i) => {
-    let entry: LedgerEntry;
+    let entry: T;
     try {
       entry = JSON.parse(line);
     } catch {
@@ -126,10 +142,10 @@ export function readLedger(file: string): { lines: string[]; entries: LedgerEntr
 }
 
 /**
- * Adds an entry at the end of the ledger, after checking the lines already there, and gives the
- * line it wrote. The file is only ever opened for appending.
+ * Adds an entry at the end of an append-only file, after checking the lines already there, and
+ * gives the line it wrote. The file is only ever opened for appending.
  */
-export function appendToLedger(file: string, entry: Omit<LedgerEntry, 'prev'>): string {
+export function appendToLedger<T extends ChainLine = LedgerEntry>(file: string, entry: Omit<T, 'prev'>): string {
   const { lines } = readLedger(file);
   const line = JSON.stringify({ ...entry, prev: lines.length ? lineHash(lines.at(-1)!) : null });
   fs.mkdirSync(path.dirname(file), { recursive: true });
