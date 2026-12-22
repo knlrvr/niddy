@@ -178,7 +178,7 @@
                 <div><dt>268</dt><dd>skipped</dd></div>
               </dl>
               <p class="report-line">Test time avoided: 31 min 12 s</p>
-              <p class="report-line">Audit so far: 0 raw misses across 412 audited pull requests. 95% upper bound on the miss rate: 0.73%.</p>
+              <p class="report-line">Audit so far: 0 raw misses across 412 audited pull requests. 95% upper bound on the miss rate: 0.72%.</p>
               <p class="report-line report-miss">
                 <span class="miss-dot" aria-hidden="true"></span>
                 1 raw miss on main last week: <code>checkout.spec.ts › applies a coupon</code>. Classified likely flaky (failed 3 of 40 runs on
@@ -232,7 +232,8 @@
           <li class="is-done"><p><strong>Proof that selection is safe</strong>: 44 bugs injected into the storefront, and for each one the tests that caught it were among those niddy selected. That turned up one real gap, a price formatter that server pages import too, so a file the map knows from the browser now runs everything when server code imports it.</p></li>
           <li class="is-done"><p><strong>Audit ledger</strong>: after a full run, <code>npx niddy audit</code> adds a line with the selection niddy would have made, the run's result and every failure in a test it would have skipped. Lines are only ever added, each names the hash of the one before, and niddy won't add to a ledger whose earlier lines were changed.</p></li>
           <li class="is-done"><p><strong>Misses classified, never erased</strong>: each raw miss is labelled likely flaky, likely regression or unclear from that test's earlier runs on main, by rules written down in <code>src/classify.ts</code>. The labels are kept in a file of their own, and the raw count is always shown beside them.</p></li>
-          <li class="is-next"><p><strong>Permanent shadow audit</strong>: a confidence bound, shadow mode and pull request sampling, and the pull request report.</p></li>
+          <li class="is-done"><p><strong>Confidence bound and fallback rate</strong>: every audit prints an exact (Clopper–Pearson) 95% upper bound on the share of audits with a miss, counting only those where niddy would have skipped tests, and how often it would have run the whole suite instead, by rule.</p></li>
+          <li class="is-next"><p><strong>Permanent shadow audit</strong>: shadow mode and pull request sampling, and the pull request report.</p></li>
           <li class="is-later"><p><strong>Flake explanations</strong>, once selection is in real use.</p></li>
         </ul>
       </section>

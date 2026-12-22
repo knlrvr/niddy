@@ -327,6 +327,9 @@ test('niddy audit adds a line per audit to the ledger and never changes one alre
     assert.match(later.stdout, /0 raw misses\./);
     // The raw count stays, with each miss's label beside it.
     assert.match(later.stdout, /Ledger: 2 raw misses across 3 audits \(0 likely flaky, 0 likely regression, 2 unclear\)\./);
+    // Every audit would have skipped a test, and two of the three had a miss.
+    assert.match(later.stdout, /Miss rate: 2 of 3 audits where niddy would have skipped tests had a raw miss; 95% upper bound 98\.3%\./);
+    assert.match(later.stdout, /Fallback: the whole suite in 0 of 3 audits \(0\.00%\)\./);
 
     const text = fs.readFileSync(ledger, 'utf8');
     assert.ok(text.startsWith(written), 'the first line is unchanged');
@@ -368,6 +371,16 @@ test('niddy audit adds a line per audit to the ledger and never changes one alre
     fs.writeFileSync(classifications, labelsText.replace('"label":"unclear"', '"label":"likely flaky"'));
     assert.equal(audit().status, 1);
     assert.equal(fs.readFileSync(ledger, 'utf8'), text);
+
+    // A dependency change: niddy would have run everything, which counts as a fallback and not
+    // as a trial for the miss rate.
+    fs.writeFileSync(classifications, labelsText);
+    fs.writeFileSync(path.join(repo, 'package.json'), '{ "type": "module", "description": "a dependency change" }');
+    const fallback = audit();
+    assert.equal(fallback.status, 0, fallback.stderr);
+    assert.match(fallback.stdout, /niddy would have run the whole suite \(dependencies\)\./);
+    assert.match(fallback.stdout, /Miss rate: 2 of 3 audits where niddy would have skipped tests had a raw miss; 95% upper bound 98\.3%\./);
+    assert.match(fallback.stdout, /Fallback: the whole suite in 1 of 4 audits \(25\.0%\): dependencies 1\./);
 
     assert.match(spawnSync(process.execPath, [cli, 'audit', '--base', 'HEAD', '--run', 'full', '--pr', 'x'], { cwd: repo, encoding: 'utf8', env: quietEnv }).stderr, /--pr takes a pull request number/);
   } finally {

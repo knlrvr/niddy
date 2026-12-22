@@ -428,6 +428,7 @@ async function select() {
 async function audit() {
   const { appendToLedger, auditedTests, LEDGER_SCHEMA, LedgerError, lineHash, rawMisses, readLedger, results, suiteResult } = await import('../src/audit.ts');
   const { CLASSIFICATION_SCHEMA, classifyMiss, missCounts } = await import('../src/classify.ts');
+  const { auditStats, percent } = await import('../src/confidence.ts');
   const { pullRequestFromEnv } = await import('../src/overrides.ts');
   const { run, records } = loadRun();
   const { base, found, selection } = await makeSelection('audit');
@@ -492,8 +493,9 @@ async function audit() {
     process.exit(1);
   }
   const counts = missCounts([...before.lines, line], [...before.entries, entry], readLedger(classificationsFile).entries, lineHash);
+  const stats = auditStats([...before.entries, entry]);
   if (rest.includes('--json')) {
-    console.log(JSON.stringify({ ...entry, classifications: classified.map(({ miss, ...c }) => ({ test: miss.id, ...c })), ledger: counts }, null, 2));
+    console.log(JSON.stringify({ ...entry, classifications: classified.map(({ miss, ...c }) => ({ test: miss.id, ...c })), ledger: { ...counts, ...stats } }, null, 2));
     return;
   }
   const { suite } = entry;
@@ -513,6 +515,13 @@ async function audit() {
     `Ledger: ${counts.raw} raw miss${counts.raw === 1 ? '' : 'es'} across ${counts.audits} audit${counts.audits === 1 ? '' : 's'}` +
       (counts.raw ? ` (${counts['likely flaky']} likely flaky, ${counts['likely regression']} likely regression, ${counts.unclear} unclear).` : '.'),
   );
+  console.log(
+    stats.selective
+      ? `Miss rate: ${stats.withMisses} of ${stats.selective} audit${stats.selective === 1 ? '' : 's'} where niddy would have skipped tests had a raw miss; 95% upper bound ${percent(stats.upperBound)}.`
+      : 'Miss rate: no audit yet where niddy would have skipped tests, so nothing is known.',
+  );
+  const rules = Object.entries(stats.fallbackRules).map(([rule, n]) => `${rule} ${n}`).join(', ');
+  console.log(`Fallback: the whole suite in ${stats.fallback} of ${stats.audits} audit${stats.audits === 1 ? '' : 's'} (${percent(stats.fallback / stats.audits)})${rules ? `: ${rules}` : ''}.`);
   console.log(`Added to ${shown(ledger)}${classified.length ? ` and ${shown(classificationsFile)}` : ''}.`);
 }
 
