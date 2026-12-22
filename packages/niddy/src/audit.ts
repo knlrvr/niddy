@@ -18,7 +18,8 @@ import type { RunAllReason, Selection } from './select.ts';
 
 /** Version of a ledger line. Lines of an older version stay as they are. */
 // 2 added `results`, each test's outcome, which makes the main runs a history to classify by.
-export const LEDGER_SCHEMA = 2;
+// 3 added `time`.
+export const LEDGER_SCHEMA = 3;
 
 /** One test in the audited run, with every attempt's status in retry order. */
 export type AuditedTest = { id: string; file: string; titlePath: string[]; project: string; attempts: string[] };
@@ -47,6 +48,12 @@ export type LedgerEntry = {
   /** The selection niddy would have made. With runAll, every test counts as selected. */
   selection: { runAll: RunAllReason[]; tests: string[]; files: string[]; total: number };
   suite: SuiteResult;
+  /**
+   * The run's test time (every attempt's duration, summed), its wall-clock time (null when a
+   * record has no start time), and the test time of the tests the selection would have skipped.
+   * Missing before schema 3.
+   */
+  time?: { testMs: number; wallMs: number | null; avoidedMs: number };
   /** Each test's outcome, by test ID. Missing from schema 1 lines. */
   results?: Record<string, TestOutcome>;
   /** Every test the selection would have skipped that failed an attempt. */
@@ -104,11 +111,37 @@ const sameTest = (t: { file: string; titlePath: string[]; project: string }) => 
  * flaky is a later judgment, recorded separately.
  */
 export function rawMisses(selection: Selection, tests: AuditedTest[]): AuditedTest[] {
-  if (selection.runAll.length) return [];
+  const selected = selectedBy(selection);
+  return tests.filter((t) => t.attempts.some(isFailure) && !selected(t));
+}
+
+/** Whether the selection would have run a test: everything does with runAll. */
+export function selectedBy(selection: Selection): (t: { id: string; file: string; titlePath: string[]; project: string }) => boolean {
+  if (selection.runAll.length) return () => true;
   const ids = new Set(selection.tests.map((t) => t.id));
   const names = new Set(selection.tests.map(sameTest));
   const files = new Set(selection.files.map((f) => f.file));
-  return tests.filter((t) => t.attempts.some(isFailure) && !ids.has(t.id) && !names.has(sameTest(t)) && !files.has(t.file));
+  return (t) => ids.has(t.id) || names.has(sameTest(t)) || files.has(t.file);
+}
+
+/** A run's times, from its records, and the test time of the tests the selection would have skipped. */
+export function runTime(records: RunRecord[], selection: Selection): { testMs: number; wallMs: number | null; avoidedMs: number } {
+  const selected = selectedBy(selection);
+  let testMs = 0;
+  let avoidedMs = 0;
+  for (const r of records) {
+    testMs += r.attempt.durationMs;
+    if (!selected({ id: testKey(r), ...r.test })) avoidedMs += r.attempt.durationMs;
+  }
+  // From the first attempt's start to the last one's end; a loop, as a large run's records are too many to spread.
+  let first = Infinity;
+  let last = -Infinity;
+  for (const { attempt } of records) {
+    if (typeof attempt.startedAt !== 'number') return { testMs, wallMs: null, avoidedMs };
+    first = Math.min(first, attempt.startedAt);
+    last = Math.max(last, attempt.startedAt + attempt.durationMs);
+  }
+  return { testMs, wallMs: records.length ? last - first : null, avoidedMs };
 }
 
 export const lineHash = (line: string) => crypto.createHash('sha256').update(line).digest('hex');

@@ -498,6 +498,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
   ],
   niddyCoverage: [
     async ({ context, page, niddyDistDir, niddyPublicPath, niddyOutDir, niddySourcePrefix, niddyTestsInWorker, niddyMappers, niddyWorkerContexts }, use, testInfo) => {
+      const startedAt = Date.now();
       const earlierTestsInWorker = [...niddyTestsInWorker];
       niddyTestsInWorker.push(testInfo.testId);
       if (mode === 'off') return use();
@@ -535,7 +536,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
 
       const sorted = (s: Set<string>) => [...s].sort();
       const testIdentity = describeTest(testInfo, root);
-      const attempt = describeAttempt(testInfo, earlierTestsInWorker);
+      const attempt = describeAttempt(testInfo, earlierTestsInWorker, startedAt);
       const result = {
         schema: RECORD_SCHEMA,
         run: runName,

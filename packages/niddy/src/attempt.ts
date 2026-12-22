@@ -9,8 +9,8 @@ import type { TestInfo } from '@playwright/test';
 
 /** Version of the record format written to .niddy/runs/<run>/*.json. */
 // 3 added `env`: the Playwright and browser versions. 4 added `sourceMaps`: how the maps that
-// named project files were written. 5 added `test.tags`.
-export const RECORD_SCHEMA = 5;
+// named project files were written. 5 added `test.tags`. 6 added `attempt.startedAt`.
+export const RECORD_SCHEMA = 6;
 
 export type TestIdentity = {
   /** Playwright's test ID: stable across runs for the same file, title path and project. */
@@ -28,6 +28,8 @@ export type Attempt = {
   repeatEachIndex: number;
   status: TestInfo['status'];
   durationMs: number;
+  /** When the attempt started, in milliseconds since 1970: with durationMs, a run's wall-clock time. */
+  startedAt: number;
   /** Unique per worker process. Playwright starts a new worker after a failure. */
   worker: number;
   /** The worker's slot, 0 to workers - 1. Slots are reused by later worker processes. */
@@ -55,13 +57,14 @@ export function describeTest(info: AttemptSource, root: string): TestIdentity {
   };
 }
 
-export function describeAttempt(info: AttemptSource, earlierTestsInWorker: readonly string[]): Attempt {
+export function describeAttempt(info: AttemptSource, earlierTestsInWorker: readonly string[], startedAt: number): Attempt {
   const shard = info.config.shard;
   return {
     retry: info.retry,
     repeatEachIndex: info.repeatEachIndex,
     status: info.status,
     durationMs: info.duration,
+    startedAt,
     worker: info.workerIndex,
     parallelIndex: info.parallelIndex,
     shard: shard ? { index: shard.current, total: shard.total } : null,
