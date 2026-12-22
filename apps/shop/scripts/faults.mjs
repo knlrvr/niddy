@@ -8,18 +8,21 @@
 //   4. `niddy select --base HEAD` picks tests for the patch.
 //   5. Every test that caught the fault must be among them.
 //
-// A fault no test catches is logged as undetectable and not counted; one that breaks the build
-// is caught before any test runs. The harness checks itself too: with one of the tests that
+// A fault no test catches is logged as undetectable and not counted; one that breaks the build,
+// or keeps the server from starting, is caught before any test runs, by any selection that runs
+// a test at all. Any other run that stops short of the whole suite (a port already in use, say)
+// stops the harness, as it would otherwise read as undetectable. The harness checks itself too: with one of the tests that
 // caught a fault taken out of niddy's selection, its verdict must turn into a miss.
 //
 // Everything runs in a throwaway clone of this repo at HEAD, so the working tree is never
 // touched. Next.js won't build from a node_modules linked in from outside the clone, so the
 // clone gets a copy-on-write (macOS) or hard-linked (Linux) copy of this repo's.
 //
-//   node scripts/faults.mjs [<fault name>...]   (default: every fault in faults/)
+//   node scripts/faults.mjs [<fault name>...] [--write]   (default: every fault in faults/)
 //
-// Exits 1 if the baseline fails or any fault was missed. The results are printed as a table and
-// written to .niddy/faults/results.json.
+// Exits 1 if the baseline fails, a patch no longer applies, or any fault was missed. The results
+// are printed as a table and written to .niddy/faults/results.json; with --write, the table is
+// also written to faults/RESULTS.md, the copy kept in the repo.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -62,14 +65,26 @@ function judge(caught, selected) {
   return { result: missed.length ? 'missed' : 'selected', missed };
 }
 
-/** The tests a Playwright JSON report says failed, with the IDs niddy's records use. */
-function failedTests(reportFile, app) {
+/**
+ * What a Playwright JSON report says: the tests that failed, with the IDs niddy's records use,
+ * how many tests it accounts for, and any errors outside a test (such as a server that couldn't
+ * start), which leave no failed test behind.
+ */
+function readReport(reportFile, app) {
   const report = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
   const specs = (suite) => [...(suite.specs ?? []), ...(suite.suites ?? []).flatMap(specs)];
-  return report.suites
+  const { expected, unexpected, flaky, skipped } = report.stats;
+  const failed = report.suites
     .flatMap(specs)
     .filter((spec) => spec.tests.some((t) => t.status === 'unexpected'))
-    .map((spec) => ({ id: spec.id, file: path.relative(app, path.join(report.config.rootDir, spec.file)).split(path.sep).join('/'), title: spec.title }));
+    // Real paths on both sides: the temp folder can be reached through a symlink (/var and
+    // /private/var on macOS), and Playwright reports the resolved one.
+    .map((spec) => ({
+      id: spec.id,
+      file: path.relative(fs.realpathSync(app), path.join(fs.realpathSync(report.config.rootDir), spec.file)).split(path.sep).join('/'),
+      title: spec.title,
+    }));
+  return { failed, tests: expected + unexpected + flaky + skipped, errors: (report.errors ?? []).map((e) => e.message.split('\n')[0]) };
 }
 
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -87,7 +102,7 @@ function buildAndTest(app, runName) {
   const test = run(app, 'npx', ['playwright', 'test'], { NIDDY_RUN: runName });
   const reportFile = path.join(app, '.niddy', 'playwright', `${runName}.json`);
   if (!fs.existsSync(reportFile)) return { built: true, ran: false, output: test.output };
-  return { built: true, ran: true, status: test.status, failed: failedTests(reportFile, app), output: test.output };
+  return { built: true, ran: true, status: test.status, ...readReport(reportFile, app), output: test.output };
 }
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-faults-'));
@@ -97,14 +112,20 @@ try {
   const clone = path.join(tmp, 'repo');
   execFileSync('git', ['clone', '-q', '--shared', '--no-checkout', top, clone]);
   execFileSync('git', ['-C', clone, 'checkout', '-q', head]);
-  const copy = process.platform === 'darwin' ? ['-cR'] : process.platform === 'linux' ? ['-al'] : ['-R'];
-  execFileSync('cp', [...copy, path.join(top, 'node_modules'), path.join(clone, 'node_modules')]);
+  // A copy-on-write or hard-linked copy is quick; a plain copy is the fallback, as hard links
+  // can't cross from one filesystem to another.
+  const fast = process.platform === 'darwin' ? ['-cR'] : process.platform === 'linux' ? ['-al'] : null;
+  const modules = [path.join(top, 'node_modules'), path.join(clone, 'node_modules')];
+  if (!fast || spawnSync('cp', [...fast, ...modules]).status !== 0) {
+    fs.rmSync(modules[1], { recursive: true, force: true });
+    execFileSync('cp', ['-R', ...modules]);
+  }
   const app = path.join(clone, project);
 
   // 1. The baseline.
   console.log(`Baseline: building the storefront at ${head.slice(0, 12)} and running its whole suite…`);
   const baseline = buildAndTest(app, 'baseline');
-  if (!baseline.built || !baseline.ran || baseline.status !== 0 || baseline.failed.length) {
+  if (!baseline.built || !baseline.ran || baseline.status !== 0 || baseline.failed.length || baseline.errors.length) {
     console.error(baseline.output.split('\n').slice(-40).join('\n'));
     throw new Error('The baseline must build and pass before any fault can prove anything. See the output above.');
   }
@@ -114,17 +135,29 @@ try {
     // 2. A clean HEAD, then the patch. Ignored files (.next, .niddy) stay: the map is in .niddy.
     execFileSync('git', ['-C', clone, 'checkout', '-q', '--', '.']);
     execFileSync('git', ['-C', clone, 'clean', '-qfd', '--', project]);
-    execFileSync('git', ['-C', clone, 'apply', fault.file]);
     console.log(`\n${fault.name}: ${fault.what}`);
+    const started = Date.now();
+    const applied = spawnSync('git', ['-C', clone, 'apply', fault.file], { encoding: 'utf8' });
+    if (applied.status !== 0) {
+      results.push({ ...fault, result: "doesn't apply", caught: [], selected: null, missed: [], seconds: 0 });
+      console.log(`  The patch no longer applies to the storefront; update it.\n  ${applied.stderr.trim()}`);
+      continue;
+    }
 
     // 3. The whole suite, on the faulty build.
     const full = buildAndTest(app, 'fault');
     if (!full.built) {
-      results.push({ ...fault, result: 'caught by the build', caught: [], selected: null, missed: [] });
+      results.push({ ...fault, result: 'caught by the build', caught: [], selected: null, missed: [], seconds: Math.round((Date.now() - started) / 1000) });
       console.log('  The build fails, so no test runs on it.');
       continue;
     }
     if (!full.ran) throw new Error(`${fault.name}: Playwright didn't write a report.\n${full.output.split('\n').slice(-40).join('\n')}`);
+    // A server that never answers fails every run, so the fault is caught whatever is selected;
+    // any other run that stopped short proves nothing, as no failed test reads as undetectable.
+    const noServer = full.errors.some((e) => e.startsWith('Error: Timed out waiting') && e.includes('config.webServer'));
+    if (!noServer && (full.errors.length || full.tests !== baseline.tests)) {
+      throw new Error(`${fault.name}: the suite didn't run in full (${full.tests} of ${baseline.tests} tests): ${full.errors.join('; ') || 'no error given'}`);
+    }
 
     // 4. Selection, for the patch.
     const answer = JSON.parse(execFileSync(process.execPath, [niddy, 'select', '--base', head, '--json'], { cwd: app, encoding: 'utf8', env }));
@@ -137,13 +170,17 @@ try {
     }
 
     // 5. The verdict.
-    const verdict = judge(full.failed, selected);
+    const selectsNothing = selected !== 'all' && selected.size === 0 && answer.files.length === 0;
+    const verdict = noServer
+      ? { result: selectsNothing ? 'missed' : 'caught at server start', missed: [] }
+      : judge(full.failed, selected);
     results.push({
       ...fault,
       ...verdict,
       caught: full.failed,
       selected: selected === 'all' ? 'all' : `${plural(answer.tests.length, 'test')}, ${plural(answer.files.length, 'whole file')}`,
       runAll: answer.runAll.map((r) => r.rule),
+      seconds: Math.round((Date.now() - started) / 1000),
     });
     console.log(`  ${full.failed.length} test(s) failed; niddy ${selected === 'all' ? `runs everything (${answer.runAll.map((r) => r.rule).join(', ')})` : `selected ${answer.tests.length} test(s) and ${answer.files.length} whole file(s)`}: ${verdict.result}.`);
     for (const t of verdict.missed) console.log(`  MISSED: ${t.file} › ${t.title}`);
@@ -161,14 +198,44 @@ try {
 
 const counted = results.filter((r) => r.result === 'selected' || r.result === 'missed');
 const missed = results.filter((r) => r.result === 'missed');
-console.log('\n| Fault | Area | Tests that caught it | niddy selected | Result |\n|---|---|---|---|---|');
-for (const r of results) {
-  console.log(`| ${r.name} | ${r.area} | ${r.caught.length} | ${r.selected === null ? '–' : r.selected === 'all' ? `everything (${r.runAll.join(', ')})` : r.selected} | ${r.result} |`);
-}
-console.log(`\n${counted.length - missed.length} of ${counted.length} counted faults had every catching test selected; ${results.length - counted.length} not counted (undetectable or caught by the build).`);
-if (selfCheck === null) console.log('The harness could not check itself: no fault was caught by a selection smaller than everything.');
-else console.log(selfCheck ? 'Self-check: with a catching test taken out of the selection, the harness reports a miss.' : 'Self-check FAILED: a doctored selection was not reported as a miss.');
+const stale = results.filter((r) => r.result === "doesn't apply");
+const cell = (s) => String(s).replace(/\|/g, '\\|');
+const table = [
+  '| Fault | Area | What it breaks | Tests that caught it | niddy selected | Result |',
+  '|---|---|---|---|---|---|',
+  ...results.map(
+    (r) =>
+      `| ${r.name} | ${r.area} | ${cell(r.what)} | ${r.caught.length} | ${r.selected === null ? '–' : r.selected === 'all' ? `everything (${r.runAll.join(', ')})` : r.selected} | ${r.result} |`,
+  ),
+].join('\n');
+const summary = [
+  `${counted.length - missed.length} of ${counted.length} counted faults had every test that caught them selected. ${results.length - counted.length} weren't counted: ${results.filter((r) => r.result === 'undetectable').length} undetectable (no test fails), ${results.filter((r) => r.result === 'caught by the build').length} caught by the build, ${results.filter((r) => r.result === 'caught at server start').length} caught when the server wouldn't start${stale.length ? `, ${stale.length} whose patch no longer applies` : ''}.`,
+  selfCheck === null
+    ? 'The harness could not check itself: no fault was caught by a selection smaller than everything.'
+    : selfCheck
+      ? 'Self-check: with a catching test taken out of a selection, the harness reports a miss.'
+      : 'Self-check FAILED: a doctored selection was not reported as a miss.',
+].join('\n');
+console.log(`\n${table}\n\n${summary}`);
 
 fs.mkdirSync(path.join(root, '.niddy', 'faults'), { recursive: true });
 fs.writeFileSync(path.join(root, '.niddy', 'faults', 'results.json'), JSON.stringify({ commit: head, results }, null, 2));
-if (missed.length || selfCheck === false) process.exit(1);
+if (process.argv.includes('--write')) {
+  const playwright = JSON.parse(fs.readFileSync(path.join(top, 'node_modules', '@playwright', 'test', 'package.json'), 'utf8')).version;
+  fs.writeFileSync(
+    path.join(faultsDir, 'RESULTS.md'),
+    `# Fault injection results
+
+Written by \`npm run faults -w apps/shop -- --write\`: each fault in this folder was applied to the
+storefront at commit ${head.slice(0, 12)}, the whole suite ran, and \`niddy select\` picked tests for
+the patch. A fault is safe when every test that failed was selected. Node ${process.versions.node},
+Playwright ${playwright}, ${new Date().toISOString().slice(0, 10)}.
+
+${summary}
+
+${table}
+`,
+  );
+  console.log(`\nWrote ${path.relative(process.cwd(), path.join(faultsDir, 'RESULTS.md'))}.`);
+}
+if (missed.length || stale.length || selfCheck === false) process.exit(1);

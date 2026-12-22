@@ -1,0 +1,16 @@
+The API client asks for a return’s status without its ID.
+Area: API client
+
+diff --git a/apps/shop/src/lib/api.ts b/apps/shop/src/lib/api.ts
+index 8d65ffc..866acf2 100644
+--- a/apps/shop/src/lib/api.ts
++++ b/apps/shop/src/lib/api.ts
+@@ -17,7 +17,7 @@ export function requestReturn(orderId: string, reason: string) {
+ }
+ 
+ export function returnStatus(id: string) {
+-  return call<{ status: string; orderId: string }>(`/api/returns/${encodeURIComponent(id)}`);
++  return call<{ status: string; orderId: string }>('/api/returns/');
+ }
+ 
+ export function signIn(email: string, password: string) {

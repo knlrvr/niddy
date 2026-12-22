@@ -1,0 +1,43 @@
+src/lib/wishlist-store.ts is deleted, and the button and the wishlist page each keep their own list.
+Area: deleted file
+
+diff --git a/apps/shop/src/components/wishlist-button.tsx b/apps/shop/src/components/wishlist-button.tsx
+index fe676f1..bc40825 100644
+--- a/apps/shop/src/components/wishlist-button.tsx
++++ b/apps/shop/src/components/wishlist-button.tsx
+@@ -1,6 +1,8 @@
+ 'use client';
+ 
+-import { wishlist } from '../lib/wishlist-store';
++import { localList } from '../lib/local-list';
++
++const wishlist = localList('tackle-saved');
+ 
+ export function WishlistButton({ id }: { id: string }) {
+   const saved = wishlist.use().includes(id);
+diff --git a/apps/shop/src/components/wishlist-view.tsx b/apps/shop/src/components/wishlist-view.tsx
+index a65dd90..e5fd96a 100644
+--- a/apps/shop/src/components/wishlist-view.tsx
++++ b/apps/shop/src/components/wishlist-view.tsx
+@@ -3,7 +3,9 @@
+ import Link from 'next/link';
+ import { addToCart } from '../lib/cart-store';
+ import { formatPrice } from '../lib/money';
+-import { wishlist } from '../lib/wishlist-store';
++import { localList } from '../lib/local-list';
++
++const wishlist = localList('tackle-wishlist');
+ 
+ type Item = { id: string; name: string; price: number };
+ 
+diff --git a/apps/shop/src/lib/wishlist-store.ts b/apps/shop/src/lib/wishlist-store.ts
+deleted file mode 100644
+index 8c682cd..0000000
+--- a/apps/shop/src/lib/wishlist-store.ts
++++ /dev/null
+@@ -1,5 +0,0 @@
+-'use client';
+-
+-import { localList } from './local-list';
+-
+-export const wishlist = localList('tackle-wishlist');

@@ -1,0 +1,30 @@
+search-box.tsx becomes product-search.tsx, and it shows only the first result.
+Area: renamed file
+
+diff --git a/apps/shop/src/app/search/page.tsx b/apps/shop/src/app/search/page.tsx
+index 8ea7374..d4f2c72 100644
+--- a/apps/shop/src/app/search/page.tsx
++++ b/apps/shop/src/app/search/page.tsx
+@@ -1,5 +1,5 @@
+ import { Suspense } from 'react';
+-import { SearchBox } from '../../components/search-box';
++import { SearchBox } from '../../components/product-search';
+ import { products } from '../../lib/catalog';
+ 
+ export default function SearchPage() {
+diff --git a/apps/shop/src/components/search-box.tsx b/apps/shop/src/components/product-search.tsx
+similarity index 96%
+rename from apps/shop/src/components/search-box.tsx
+rename to apps/shop/src/components/product-search.tsx
+index 5f11af4..b58b49b 100644
+--- a/apps/shop/src/components/search-box.tsx
++++ b/apps/shop/src/components/product-search.tsx
+@@ -24,7 +24,7 @@ export function SearchBox({ products }: { products: Item[] }) {
+       </button>
+       {query && results.length === 0 && <p id="search-empty">No tackle matches “{query}”.</p>}
+       <ul id="search-results">
+-        {results.map((p) => (
++        {results.slice(0, 1).map((p) => (
+           <li key={p.id}>
+             <Link href={`/p/${p.id}`}>{p.name}</Link> {formatPrice(p.price)}
+           </li>

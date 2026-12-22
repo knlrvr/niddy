@@ -1,0 +1,15 @@
+Saved lists stop enforcing their limit, so the compare tray takes a fourth product.
+Area: utility
+
+diff --git a/apps/shop/src/lib/local-list.ts b/apps/shop/src/lib/local-list.ts
+index 50c9a71..c0a3f04 100644
+--- a/apps/shop/src/lib/local-list.ts
++++ b/apps/shop/src/lib/local-list.ts
+@@ -24,7 +24,6 @@ export function localList(key: string, limit = Infinity) {
+     add(id: string): boolean {
+       const ids = read();
+       if (ids.includes(id)) return true;
+-      if (ids.length >= limit) return false;
+       write([...ids, id]);
+       return true;
+     },

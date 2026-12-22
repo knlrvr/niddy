@@ -1,0 +1,36 @@
+src/lib/countdown.ts is deleted and its code moved into the countdown component, which forgets the days.
+Area: deleted file
+
+diff --git a/apps/shop/src/components/deal-countdown.tsx b/apps/shop/src/components/deal-countdown.tsx
+index cbf37e9..ae3239f 100644
+--- a/apps/shop/src/components/deal-countdown.tsx
++++ b/apps/shop/src/components/deal-countdown.tsx
+@@ -1,7 +1,12 @@
+ 'use client';
+ 
+ import { useEffect, useState } from 'react';
+-import { timeLeft } from '../lib/countdown';
++
++function timeLeft(endsAt: number, now: number): string {
++  const minutes = Math.floor((endsAt - now) / 60_000);
++  if (minutes <= 0) return 'Ended';
++  return `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}h ${String(minutes % 60).padStart(2, '0')}m`;
++}
+ 
+ export function DealCountdown({ endsAt }: { endsAt: string }) {
+   const [now, setNow] = useState<number | null>(null);
+diff --git a/apps/shop/src/lib/countdown.ts b/apps/shop/src/lib/countdown.ts
+deleted file mode 100644
+index 6842bbe..0000000
+--- a/apps/shop/src/lib/countdown.ts
++++ /dev/null
+@@ -1,9 +0,0 @@
+-/** "2d 03h 15m" until the end time, or "Ended". */
+-export function timeLeft(endsAt: number, now: number): string {
+-  const minutes = Math.floor((endsAt - now) / 60_000);
+-  if (minutes <= 0) return 'Ended';
+-  const d = Math.floor(minutes / 1440);
+-  const h = Math.floor((minutes % 1440) / 60);
+-  const m = minutes % 60;
+-  return `${d}d ${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m`;
+-}

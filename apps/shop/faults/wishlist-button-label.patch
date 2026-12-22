@@ -1,0 +1,16 @@
+The wishlist button says "Save" after the product is saved.
+Area: shared component
+
+diff --git a/apps/shop/src/components/wishlist-button.tsx b/apps/shop/src/components/wishlist-button.tsx
+index fe676f1..037ed7e 100644
+--- a/apps/shop/src/components/wishlist-button.tsx
++++ b/apps/shop/src/components/wishlist-button.tsx
+@@ -6,7 +6,7 @@ export function WishlistButton({ id }: { id: string }) {
+   const saved = wishlist.use().includes(id);
+   return (
+     <button type="button" id="wishlist-toggle" aria-pressed={saved} onClick={() => (saved ? wishlist.remove(id) : wishlist.add(id))}>
+-      {saved ? 'Saved to wishlist' : 'Save to wishlist'}
++      {'Save to wishlist'}
+     </button>
+   );
+ }

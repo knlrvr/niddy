@@ -1,0 +1,43 @@
+name: Fault injection
+
+# Gate B: every test that catches a catalogued fault must be selected. This applies each patch in
+# apps/shop/faults/ to the storefront, runs the whole suite, and checks niddy selected every test
+# that failed. It takes a while, so it runs weekly and on demand rather than on every push.
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+jobs:
+  faults:
+    name: Storefront fault catalogue
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+
+      - name: Apply every fault, run the whole suite, and check selection caught it
+        run: npm run faults -w apps/shop -- --write
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+
+      - name: Results table
+        if: always()
+        run: cat apps/shop/faults/RESULTS.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fault-results
+          path: |
+            apps/shop/faults/RESULTS.md
+            apps/shop/.niddy/faults/results.json
+          include-hidden-files: true
+          retention-days: 90

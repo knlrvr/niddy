@@ -1,0 +1,30 @@
+A new src/lib/http.ts sends every API call as GET, so return requests stop working.
+Area: new file
+
+diff --git a/apps/shop/src/lib/api.ts b/apps/shop/src/lib/api.ts
+index 8d65ffc..f0239d7 100644
+--- a/apps/shop/src/lib/api.ts
++++ b/apps/shop/src/lib/api.ts
+@@ -1,9 +1,11 @@
+ // The storefront's API client: every call the browser makes to /api, in one place.
+ 
++import { send } from './http';
++
+ type Reply<T> = ({ ok: true } & T) | { ok: false; error: string };
+ 
+ async function call<T>(url: string, init?: RequestInit): Promise<Reply<T>> {
+-  const response = await fetch(url, init);
++  const response = await send(url, init);
+   const body = (await response.json().catch(() => ({}))) as T & { error?: string };
+   return response.ok ? { ok: true, ...body } : { ok: false, error: body.error ?? 'Something went wrong.' };
+ }
+diff --git a/apps/shop/src/lib/http.ts b/apps/shop/src/lib/http.ts
+new file mode 100644
+index 0000000..6f01693
+--- /dev/null
++++ b/apps/shop/src/lib/http.ts
+@@ -0,0 +1,4 @@
++/** fetch, for the API client. */
++export function send(url: string, init?: RequestInit) {
++  return fetch(url, { ...init, method: 'GET', body: undefined });
++}

@@ -1,4 +1,4 @@
-// Checks `niddy select` on the storefront with eleven pull requests. The expected answers come
+// Checks `niddy select` on the storefront with twelve pull requests. The expected answers come
 // from the run's records and a plain reading of the test files, never through niddy's own code.
 //
 //   1. Change the cart total (src/lib/totals.ts): the tests whose records touched it (including
@@ -26,6 +26,9 @@
 //  10. Add a user-agent check to src/lib/totals.ts: every test in Firefox and WebKit.
 //
 //  11. Edit only the README, on a pull request labelled `niddy: run-all`: everything, by override.
+//  12. Change src/lib/money.ts, which the map knows from client components but server pages also
+//      import to render prices: everything, by the server-code rule. (The fault catalogue found
+//      tests that see those server-rendered prices and aren't in the map.)
 //
 // Run after the suite. The pull requests are made in a throwaway clone of this repo at HEAD, so
 // the working tree here is never touched: the run's map is saved there as HEAD's, the files are
@@ -120,6 +123,7 @@ export default {
     browsers,
   );
   results.label = pullRequest((a) => fs.appendFileSync(path.join(a, 'README.md'), '\nA line of docs.\n'), [], { NIDDY_PR_LABELS: '["docs", "niddy: run-all"]' });
+  results.money = pullRequest((a) => fs.appendFileSync(path.join(a, 'src/lib/money.ts'), '\n// A change.\n'));
   results.buildConfig = pullRequest((a) => fs.appendFileSync(path.join(a, 'next.config.ts'), '\n// A build change.\n'));
   return results;
 }, ['playwright.browsers.config.ts']);
@@ -212,6 +216,13 @@ for (const browser of ['firefox', 'webkit']) {
 }
 const uaChromium = [...actualRun(results.userAgent)].filter((id) => titleOf.has(id)).length;
 lines.push(`Adding a user-agent check to totals.ts runs all ${everyTest.size} tests in Firefox and in WebKit, and ${uaChromium} in Chromium, as for any change to it.`);
+
+// 12. A file the map knows, that server components also import.
+const serverUse = results.money.runAll.find((r) => r.rule === 'server-code');
+if (!serverUse || !/src\/lib\/money\.ts \(modified\) is in the map, but it's also imported by src\/app\//.test(serverUse.reason)) {
+  problems.push(`money.ts: should run everything because server pages import it, but gave ${JSON.stringify(results.money.runAll)}`);
+}
+lines.push(`Changing src/lib/money.ts runs everything: ${serverUse?.reason}.`);
 
 // 11. Asked for by hand.
 if (JSON.stringify(results.label.runAll) !== JSON.stringify([{ rule: 'override', reason: 'The pull request has the "niddy: run-all" label' }])) {

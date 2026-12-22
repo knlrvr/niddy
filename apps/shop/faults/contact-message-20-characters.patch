@@ -1,0 +1,15 @@
+The contact form wants 20 characters where it says 10.
+Area: utility
+
+diff --git a/apps/shop/src/lib/validate.ts b/apps/shop/src/lib/validate.ts
+index 7f8857a..9f91b92 100644
+--- a/apps/shop/src/lib/validate.ts
++++ b/apps/shop/src/lib/validate.ts
+@@ -14,6 +14,6 @@ export function validateContact(form: Contact): string[] {
+   const errors: string[] = [];
+   if (!/^\S+@\S+\.\S+$/.test(form.email)) errors.push('Enter a valid email.');
+   if (!form.topic) errors.push('Pick a topic.');
+-  if (form.message.trim().length < 10) errors.push('Tell us a little more (10 characters or more).');
++  if (form.message.trim().length < 20) errors.push('Tell us a little more (10 characters or more).');
+   return errors;
+ }

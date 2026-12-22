@@ -1,0 +1,16 @@
+The API client checks gift cards at /api/giftcard, which doesn’t exist.
+Area: API client
+
+diff --git a/apps/shop/src/lib/api.ts b/apps/shop/src/lib/api.ts
+index 8d65ffc..571a5cb 100644
+--- a/apps/shop/src/lib/api.ts
++++ b/apps/shop/src/lib/api.ts
+@@ -9,7 +9,7 @@ async function call<T>(url: string, init?: RequestInit): Promise<Reply<T>> {
+ }
+ 
+ export function checkGiftCard(code: string) {
+-  return call<{ balance: number }>(`/api/gift-card?code=${encodeURIComponent(code)}`);
++  return call<{ balance: number }>(`/api/giftcard?code=${encodeURIComponent(code)}`);
+ }
+ 
+ export function requestReturn(orderId: string, reason: string) {

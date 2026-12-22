@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { requestReturn } from '../lib/api';
 import { returnWindowOpen } from '../lib/returns';
 
 export function ReturnsForm() {
@@ -17,9 +18,8 @@ export function ReturnsForm() {
         if (!orderId || !reason) return setMessage('Enter the order number and a reason.');
         const today = new Date().toISOString().slice(0, 10);
         if (!returnWindowOpen(delivered, today)) return setMessage('Returns close 30 days after delivery.');
-        const response = await fetch('/api/returns', { method: 'POST', body: JSON.stringify({ orderId, reason }) });
-        const body = (await response.json()) as { id?: string; error?: string };
-        setMessage(response.ok ? `Return ${body.id} received.` : (body.error ?? 'Something went wrong.'));
+        const reply = await requestReturn(orderId, reason);
+        setMessage(reply.ok ? `Return ${reply.id} received.` : reply.error);
       }}
     >
       <label>

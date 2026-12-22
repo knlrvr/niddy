@@ -1,0 +1,158 @@
+src/lib/money.ts becomes src/lib/currency.ts, and it shows one decimal place.
+Area: renamed file
+
+diff --git a/apps/shop/src/app/account/orders/page.tsx b/apps/shop/src/app/account/orders/page.tsx
+index bc1e45b..5f81a37 100644
+--- a/apps/shop/src/app/account/orders/page.tsx
++++ b/apps/shop/src/app/account/orders/page.tsx
+@@ -1,7 +1,7 @@
+ import { redirect } from 'next/navigation';
+ import { ReorderButton } from '../../../components/reorder-button';
+ import { orders } from '../../../lib/content';
+-import { formatPrice } from '../../../lib/money';
++import { formatPrice } from '../../../lib/currency';
+ import { signedInAs } from '../../../lib/session';
+ 
+ export default async function OrdersPage() {
+diff --git a/apps/shop/src/app/deals/page.tsx b/apps/shop/src/app/deals/page.tsx
+index 5ac19f2..6873f48 100644
+--- a/apps/shop/src/app/deals/page.tsx
++++ b/apps/shop/src/app/deals/page.tsx
+@@ -1,7 +1,7 @@
+ import Link from 'next/link';
+ import { DealCountdown } from '../../components/deal-countdown';
+ import { products } from '../../lib/catalog';
+-import { formatPrice } from '../../lib/money';
++import { formatPrice } from '../../lib/currency';
+ 
+ const DEALS_END = '2027-01-01T05:00:00Z';
+ 
+diff --git a/apps/shop/src/app/p/[id]/page.tsx b/apps/shop/src/app/p/[id]/page.tsx
+index bf4e121..b7c2bf7 100644
+--- a/apps/shop/src/app/p/[id]/page.tsx
++++ b/apps/shop/src/app/p/[id]/page.tsx
+@@ -5,7 +5,7 @@ import { CompareToggle } from '../../../components/compare-toggle';
+ import { SizeGuideButton } from '../../../components/size-guide-button';
+ import { WishlistButton } from '../../../components/wishlist-button';
+ import { findBrand, findProduct, products } from '../../../lib/catalog';
+-import { formatPrice } from '../../../lib/money';
++import { formatPrice } from '../../../lib/currency';
+ 
+ export function generateStaticParams() {
+   return products.map((p) => ({ id: p.id }));
+diff --git a/apps/shop/src/app/page.tsx b/apps/shop/src/app/page.tsx
+index 150f184..a9f8b29 100644
+--- a/apps/shop/src/app/page.tsx
++++ b/apps/shop/src/app/page.tsx
+@@ -1,7 +1,7 @@
+ import Link from 'next/link';
+ import { NewsletterForm } from '../components/newsletter-form';
+ import { products } from '../lib/catalog';
+-import { formatPrice } from '../lib/money';
++import { formatPrice } from '../lib/currency';
+ 
+ export default function Home() {
+   const featured = products.filter((p) => ['surf-rod-12', 'baitcaster-mb'].includes(p.id));
+diff --git a/apps/shop/src/components/cart-view.tsx b/apps/shop/src/components/cart-view.tsx
+index 3f079f2..10ee8d4 100644
+--- a/apps/shop/src/components/cart-view.tsx
++++ b/apps/shop/src/components/cart-view.tsx
+@@ -2,7 +2,7 @@
+ 
+ import Link from 'next/link';
+ import { removeFromCart, useCart } from '../lib/cart-store';
+-import { formatPrice } from '../lib/money';
++import { formatPrice } from '../lib/currency';
+ import { cartTotals } from '../lib/totals';
+ 
+ export function CartView() {
+diff --git a/apps/shop/src/components/checkout-form.tsx b/apps/shop/src/components/checkout-form.tsx
+index f62c209..e6412cb 100644
+--- a/apps/shop/src/components/checkout-form.tsx
++++ b/apps/shop/src/components/checkout-form.tsx
+@@ -2,7 +2,7 @@
+ 
+ import { useState } from 'react';
+ import { clearCart, useCart } from '../lib/cart-store';
+-import { formatPrice } from '../lib/money';
++import { formatPrice } from '../lib/currency';
+ import { cartTotals } from '../lib/totals';
+ import { validateShipping } from '../lib/validate';
+ 
+diff --git a/apps/shop/src/components/compare-table.tsx b/apps/shop/src/components/compare-table.tsx
+index 25bfb1d..47fbd4d 100644
+--- a/apps/shop/src/components/compare-table.tsx
++++ b/apps/shop/src/components/compare-table.tsx
+@@ -1,7 +1,7 @@
+ 'use client';
+ 
+ import { compareTray } from '../lib/compare-store';
+-import { formatPrice } from '../lib/money';
++import { formatPrice } from '../lib/currency';
+ 
+ type Row = { id: string; name: string; price: number; brand: string; category: string };
+ 
+diff --git a/apps/shop/src/components/gift-card-check.tsx b/apps/shop/src/components/gift-card-check.tsx
+index b1e626f..d4f4701 100644
+--- a/apps/shop/src/components/gift-card-check.tsx
++++ b/apps/shop/src/components/gift-card-check.tsx
+@@ -2,7 +2,7 @@
+ 
+ import { useState } from 'react';
+ import { checkGiftCard } from '../lib/api';
+-import { formatPrice } from '../lib/money';
++import { formatPrice } from '../lib/currency';
+ 
+ export function GiftCardCheck() {
+   const [result, setResult] = useState('');
+diff --git a/apps/shop/src/components/product-grid.tsx b/apps/shop/src/components/product-grid.tsx
+index cedb249..99b4190 100644
+--- a/apps/shop/src/components/product-grid.tsx
++++ b/apps/shop/src/components/product-grid.tsx
+@@ -3,7 +3,7 @@
+ import Link from 'next/link';
+ import { useState } from 'react';
+ import type { Product } from '../lib/catalog';
+-import { formatPrice } from '../lib/money';
++import { formatPrice } from '../lib/currency';
+ 
+ type Sort = 'featured' | 'price-asc' | 'price-desc';
+ 
+diff --git a/apps/shop/src/components/search-box.tsx b/apps/shop/src/components/search-box.tsx
+index 5f11af4..bc231da 100644
+--- a/apps/shop/src/components/search-box.tsx
++++ b/apps/shop/src/components/search-box.tsx
+@@ -2,7 +2,7 @@
+ 
+ import Link from 'next/link';
+ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+-import { formatPrice } from '../lib/money';
++import { formatPrice } from '../lib/currency';
+ import { searchProducts, type Searchable } from '../lib/search';
+ 
+ type Item = Searchable & { price: number };
+diff --git a/apps/shop/src/components/wishlist-view.tsx b/apps/shop/src/components/wishlist-view.tsx
+index a65dd90..ec07dfb 100644
+--- a/apps/shop/src/components/wishlist-view.tsx
++++ b/apps/shop/src/components/wishlist-view.tsx
+@@ -2,7 +2,7 @@
+ 
+ import Link from 'next/link';
+ import { addToCart } from '../lib/cart-store';
+-import { formatPrice } from '../lib/money';
++import { formatPrice } from '../lib/currency';
+ import { wishlist } from '../lib/wishlist-store';
+ 
+ type Item = { id: string; name: string; price: number };
+diff --git a/apps/shop/src/lib/money.ts b/apps/shop/src/lib/currency.ts
+similarity index 61%
+rename from apps/shop/src/lib/money.ts
+rename to apps/shop/src/lib/currency.ts
+index 7fe9092..e701a69 100644
+--- a/apps/shop/src/lib/money.ts
++++ b/apps/shop/src/lib/currency.ts
+@@ -1,3 +1,3 @@
+ export function formatPrice(dollars: number): string {
+-  return `$${dollars.toFixed(2)}`;
++  return `$${dollars.toFixed(1)}`;
+ }

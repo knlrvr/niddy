@@ -1,0 +1,16 @@
+The API client sends the password as the email and the email as the password.
+Area: API client
+
+diff --git a/apps/shop/src/lib/api.ts b/apps/shop/src/lib/api.ts
+index 8d65ffc..05a0256 100644
+--- a/apps/shop/src/lib/api.ts
++++ b/apps/shop/src/lib/api.ts
+@@ -21,7 +21,7 @@ export function returnStatus(id: string) {
+ }
+ 
+ export function signIn(email: string, password: string) {
+-  return call<object>('/api/login', { method: 'POST', body: JSON.stringify({ email, password }) });
++  return call<object>('/api/login', { method: 'POST', body: JSON.stringify({ email: password, password: email }) });
+ }
+ 
+ export async function signOut() {

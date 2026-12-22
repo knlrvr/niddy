@@ -1,0 +1,14 @@
+Returns close after 14 days instead of 30.
+Area: utility
+
+diff --git a/apps/shop/src/lib/returns.ts b/apps/shop/src/lib/returns.ts
+index b155cdc..a1a060f 100644
+--- a/apps/shop/src/lib/returns.ts
++++ b/apps/shop/src/lib/returns.ts
+@@ -1,5 +1,5 @@
+ /** Returns are accepted within 30 days of delivery. */
+ export function returnWindowOpen(deliveredOn: string, today: string): boolean {
+   const days = (Date.parse(today) - Date.parse(deliveredOn)) / 86_400_000;
+-  return days >= 0 && days <= 30;
++  return days >= 0 && days <= 14;
+ }

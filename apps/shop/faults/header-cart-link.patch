@@ -1,0 +1,16 @@
+The header’s cart link goes to /basket, which doesn’t exist.
+Area: shared component (server)
+
+diff --git a/apps/shop/src/components/header.tsx b/apps/shop/src/components/header.tsx
+index 028c2f9..4dddc2f 100644
+--- a/apps/shop/src/components/header.tsx
++++ b/apps/shop/src/components/header.tsx
+@@ -36,7 +36,7 @@ export function Header() {
+         <Link href="/account" id="nav-account">
+           Account
+         </Link>
+-        <Link href="/cart" id="nav-cart">
++        <Link href="/basket" id="nav-cart">
+           Cart <CartBadge />
+         </Link>
+       </nav>

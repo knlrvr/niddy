@@ -1,0 +1,16 @@
+The quantity stepper stops at 5 instead of 9.
+Area: shared component
+
+diff --git a/apps/shop/src/components/quantity-stepper.tsx b/apps/shop/src/components/quantity-stepper.tsx
+index f737798..c97e26f 100644
+--- a/apps/shop/src/components/quantity-stepper.tsx
++++ b/apps/shop/src/components/quantity-stepper.tsx
+@@ -9,7 +9,7 @@ export function QuantityStepper({ value, onChange }: { value: number; onChange:
+         −
+       </button>
+       <output id="qty">{value}</output>
+-      <button type="button" id="qty-up" aria-label="One more" onClick={() => onChange(Math.min(9, value + 1))}>
++      <button type="button" id="qty-up" aria-label="One more" onClick={() => onChange(Math.min(5, value + 1))}>
+         +
+       </button>
+     </span>

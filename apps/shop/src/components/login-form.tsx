@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { signIn } from '../lib/api';
 
 export function LoginForm() {
   const router = useRouter();
@@ -12,15 +13,12 @@ export function LoginForm() {
       onSubmit={async (e) => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
-        const response = await fetch('/api/login', {
-          method: 'POST',
-          body: JSON.stringify({ email: data.get('email'), password: data.get('password') }),
-        });
-        if (response.ok) {
+        const reply = await signIn(String(data.get('email') ?? ''), String(data.get('password') ?? ''));
+        if (reply.ok) {
           router.push('/account');
           router.refresh();
         } else {
-          setError(((await response.json()) as { error: string }).error);
+          setError(reply.error);
         }
       }}
     >

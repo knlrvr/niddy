@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { returnStatus } from '../lib/api';
 
 export function ReturnStatus() {
   const [status, setStatus] = useState('');
@@ -10,9 +11,8 @@ export function ReturnStatus() {
       onSubmit={async (e) => {
         e.preventDefault();
         const id = String(new FormData(e.currentTarget).get('returnId') ?? '').trim();
-        const response = await fetch(`/api/returns/${encodeURIComponent(id)}`);
-        const body = (await response.json()) as { status?: string; orderId?: string; error?: string };
-        setStatus(response.ok ? `Return ${id} for order ${body.orderId}: ${body.status}` : (body.error ?? 'Something went wrong.'));
+        const reply = await returnStatus(id);
+        setStatus(reply.ok ? `Return ${id} for order ${reply.orderId}: ${reply.status}` : reply.error);
       }}
     >
       <label>

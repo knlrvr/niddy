@@ -1,0 +1,14 @@
+The store finder picks the farthest store instead of the nearest.
+Area: utility
+
+diff --git a/apps/shop/src/lib/nearest-store.ts b/apps/shop/src/lib/nearest-store.ts
+index c90687f..b8c922d 100644
+--- a/apps/shop/src/lib/nearest-store.ts
++++ b/apps/shop/src/lib/nearest-store.ts
+@@ -4,5 +4,5 @@ export type StoreLocation = { id: string; name: string; postcode: string };
+ export function nearestStore<T extends StoreLocation>(stores: T[], postcode: string): T | undefined {
+   if (!/^\d{5}$/.test(postcode)) return undefined;
+   const target = Number(postcode);
+-  return [...stores].sort((a, b) => Math.abs(Number(a.postcode) - target) - Math.abs(Number(b.postcode) - target))[0];
++  return [...stores].sort((a, b) => Math.abs(Number(b.postcode) - target) - Math.abs(Number(a.postcode) - target))[0];
+ }
