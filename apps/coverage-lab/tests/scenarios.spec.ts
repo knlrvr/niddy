@@ -49,7 +49,11 @@ test('popup window that closes itself', async ({ page }) => {
   const popup = await popupPromise;
   await expect(popup.locator('#help-text')).toBeVisible();
   const closed = popup.waitForEvent('close');
-  await popup.click('#done');
+  // The button closes the popup, which can happen before Playwright hears back from its click.
+  // That's the click working, so only an error from a popup that's still open counts.
+  await popup.click('#done').catch((e) => {
+    if (!popup.isClosed()) throw e;
+  });
   await closed;
 });
 

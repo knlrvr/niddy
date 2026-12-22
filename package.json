@@ -14,7 +14,8 @@
     "lab": "npm test -w apps/coverage-lab",
     "shop": "npm test -w apps/shop",
     "unit": "npm test -w packages/niddy",
-    "typecheck": "npm run typecheck -w packages/niddy"
+    "typecheck": "npm run typecheck -w packages/niddy",
+    "budget": "node scripts/budget.mjs"
   },
   "engines": {
     "node": ">=22.18"
