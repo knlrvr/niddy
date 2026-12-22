@@ -6,13 +6,17 @@
 // - A deleted file selects every test that touched it in the map, which is the base branch's.
 // - A changed test file selects all of its tests. A new test file runs whole: the map has never
 //   seen its tests. A renamed one runs whole under its new path, and a deleted one runs nothing.
-// - A test whose recording was incomplete runs whenever anything changed: the map can't vouch for
-//   what it touched.
-// - Any other changed file, one the map doesn't know, runs everything. Later rules (docs-only
-//   changes, the import scan, test helpers) narrow that; until they do, niddy runs more.
+// - A test whose recording was incomplete runs whenever anything but docs changed: the map can't
+//   vouch for what it touched.
+// - Tests tagged with an always-run tag (@smoke by default) run in every selection.
+// - A docs file the map doesn't know adds nothing: one matching the config's `docs` globs, or
+//   Markdown outside the project directory.
+// - Any other changed file, one the map doesn't know, runs everything. Later rules (the import
+//   scan, test helpers) narrow that; until they do, niddy runs more.
 
 import { mapPaths, type ChangedFile } from './changed-files.ts';
-import type { CoverageMap } from './coverage-map.ts';
+import { defaults, matchesAny, type ResolvedConfig } from './config.ts';
+import type { CoverageMap, MapTest } from './coverage-map.ts';
 
 export type SelectedTest = {
   id: string;
@@ -30,6 +34,8 @@ export type Selection = {
   tests: SelectedTest[];
   /** Test files to run whole, because the map doesn't know all their tests. */
   files: { file: string; reasons: string[] }[];
+  /** Changed files that add no tests, and why. */
+  ignored: { file: string; reason: string }[];
   /** Tests in the map. */
   total: number;
 };
@@ -40,7 +46,16 @@ const TEST_FILE = /\.(spec|test)\.[cm]?[jt]sx?$/;
 const describe = (c: ChangedFile) =>
   c.status === 'renamed' ? `${c.oldPath} (renamed to ${c.path})` : `${c.path} (${c.status})`;
 
-export function selectTests(map: CoverageMap, changes: ChangedFile[]): Selection {
+const MARKDOWN = /\.(md|markdown)$/i;
+
+/** True if a test has one of `tags`. Maps from before tags were recorded have @words in titles. */
+function hasTag(t: MapTest, tags: string[]): string | undefined {
+  if (t.tags) return tags.find((tag) => t.tags!.includes(tag));
+  const words = new Set(t.titlePath.flatMap((title) => title.split(/\s+/)));
+  return tags.find((tag) => words.has(tag));
+}
+
+export function selectTests(map: CoverageMap, changes: ChangedFile[], config: Pick<ResolvedConfig, 'alwaysRunTags' | 'docs'> = defaults): Selection {
   const testFiles = new Set(Object.values(map.tests).map((t) => t.file));
   const reasons = new Map<string, Set<string>>();
   const add = (id: string, reason: string) => reasons.set(id, (reasons.get(id) ?? new Set()).add(reason));
@@ -50,6 +65,8 @@ export function selectTests(map: CoverageMap, changes: ChangedFile[]): Selection
   // Test files this pull request renamed (old path -> new) or deleted.
   const movedTo = new Map<string, string>();
   const deleted = new Set<string>();
+  const ignored: Selection['ignored'] = [];
+  let codeChanged = false;
 
   for (const change of changes) {
     const paths = mapPaths(change);
@@ -68,15 +85,31 @@ export function selectTests(map: CoverageMap, changes: ChangedFile[]): Selection
 
     const touchedBy = paths.flatMap((p) => map.files[p] ?? []);
     if (touchedBy.length === 0) {
+      const repoPaths = change.oldRepoPath ? [change.oldRepoPath, change.repoPath] : [change.repoPath];
+      if (repoPaths.every((p) => matchesAny(p, config.docs))) {
+        ignored.push({ file: change.path, reason: 'docs' });
+        continue;
+      }
+      if (paths.every((p) => p.startsWith('../') && MARKDOWN.test(p))) {
+        ignored.push({ file: change.path, reason: 'Markdown outside the project' });
+        continue;
+      }
+      codeChanged = true;
       runAll.push(`${describe(change)} isn't in the map, so niddy can't tell which tests it affects`);
       continue;
     }
+    codeChanged = true;
     const reason = change.status === 'deleted' ? `touched ${change.path}, which this pull request deletes` : `touched ${describe(change)}`;
     for (const id of touchedBy) add(id, reason);
   }
 
-  if (changes.length) {
+  // A test file change counts as code too.
+  if (codeChanged || files.size || deleted.size) {
     for (const [id, t] of Object.entries(map.tests)) if (t.incomplete) add(id, 'its recording was incomplete, so the map may not list everything it touched');
+  }
+  for (const [id, t] of Object.entries(map.tests)) {
+    const tag = hasTag(t, config.alwaysRunTags);
+    if (tag) add(id, `tagged ${tag}, which always runs`);
   }
 
   const tests: SelectedTest[] = [];
@@ -90,6 +123,7 @@ export function selectTests(map: CoverageMap, changes: ChangedFile[]): Selection
     runAll,
     tests,
     files: [...files].sort(([a], [b]) => a.localeCompare(b)).map(([file, why]) => ({ file, reasons: [...why].sort() })),
+    ignored,
     total: Object.keys(map.tests).length,
   };
 }
@@ -97,7 +131,8 @@ export function selectTests(map: CoverageMap, changes: ChangedFile[]): Selection
 /** The selection as a readable list. */
 export function formatSelection(s: Selection, changes: ChangedFile[], header: string): string {
   const out = [`niddy select: ${header}`, ''];
-  out.push(`${changes.length} changed file(s):`, ...changes.map((c) => `  ${describe(c)}`), '');
+  const ignoredWhy = new Map(s.ignored.map((i) => [i.file, i.reason]));
+  out.push(`${changes.length} changed file(s):`, ...changes.map((c) => `  ${describe(c)}${ignoredWhy.has(c.path) ? `: ${ignoredWhy.get(c.path)}, adds no tests` : ''}`), '');
   if (s.runAll.length) {
     // With no map there's nothing to count the suite from.
     out.push(s.total ? `Run all ${s.total} tests:` : 'Run every test:', ...s.runAll.map((r) => `  - ${r}`), '');

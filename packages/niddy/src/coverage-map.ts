@@ -14,13 +14,14 @@ import type { BuildFingerprint, LockfileHash } from './fingerprint.ts';
 import { refuseSourcesContent } from './privacy.ts';
 
 /** Version of the map format. A reader refuses any other. */
-// 2 added `lockfile`, `build` and `sourceMapIdentity` to the metadata.
-export const MAP_SCHEMA = 2;
+// 2 added `lockfile`, `build` and `sourceMapIdentity` to the metadata. 3 added each test's tags.
+export const MAP_SCHEMA = 3;
 
 /** The fields of a record (.niddy/runs/<run>/*.json) that a map needs. */
 export type RunRecord = {
   schema: number;
-  test: { id?: string; file: string; titlePath: string[]; project: string };
+  /** `tags` from record schema 5. */
+  test: { id?: string; file: string; titlePath: string[]; project: string; tags?: string[] };
   attempt: { retry: number; status: string; durationMs: number };
   incomplete: boolean;
   touched: string[];
@@ -34,6 +35,8 @@ export type MapTest = {
   file: string;
   titlePath: string[];
   project: string;
+  /** Null when the records are too old to have tags. */
+  tags: string[] | null;
   touched: string[];
   incomplete: boolean;
   status: string;
@@ -120,6 +123,7 @@ export function buildMap(records: RunRecord[], meta: Omit<MapMeta, 'playwrightVe
       file: latest.test.file,
       titlePath: latest.test.titlePath,
       project: latest.test.project,
+      tags: latest.test.tags ?? null,
       touched,
       incomplete: attempts.some((r) => r.incomplete),
       status: latest.attempt.status,

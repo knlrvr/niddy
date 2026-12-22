@@ -4,6 +4,7 @@
 //   tests/checkout.spec.ts  pays            touches src/checkout.ts, src/money.ts
 //   tests/home.spec.ts      loads           touches src/home.ts
 //   tests/search.spec.ts    finds           touches src/search.ts, incomplete
+//   tests/smoke.spec.ts     boots @smoke    touches src/home.ts (only in `tagged`)
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,9 +12,9 @@ import type { ChangedFile } from '../src/changed-files.ts';
 import { buildMap, type RunRecord } from '../src/coverage-map.ts';
 import { formatSelection, selectTests } from '../src/select.ts';
 
-const rec = (id: string, file: string, touched: string[], incomplete = false): RunRecord => ({
-  schema: 4,
-  test: { id, file, titlePath: [id], project: 'chromium' },
+const rec = (id: string, file: string, touched: string[], incomplete = false, tags: string[] = []): RunRecord => ({
+  schema: 5,
+  test: { id, file, titlePath: [id], project: 'chromium', tags },
   attempt: { retry: 0, status: 'passed', durationMs: 1 },
   incomplete,
   touched,
@@ -27,6 +28,7 @@ const map = buildMap(
   ],
   { commit: 'c', dirty: false, repository: null, run: 'snapshot', collectorVersion: '0', lockfile: null, build: null },
 );
+const tagged = buildMap([...Object.entries(map.tests).map(([id, t]) => rec(id, t.file, t.touched)), rec('boots', 'tests/smoke.spec.ts', ['src/home.ts'], false, ['@smoke'])], map.meta);
 const withIncomplete = buildMap([...Object.entries(map.tests).map(([id, t]) => rec(id, t.file, t.touched)), rec('finds', 'tests/search.spec.ts', ['src/search.ts'], true)], map.meta);
 
 const change = (status: ChangedFile['status'], p: string, oldPath?: string): ChangedFile => ({ status, path: p, repoPath: p, ...(oldPath ? { oldPath, oldRepoPath: oldPath } : {}) });
@@ -80,13 +82,53 @@ describe('selectTests', () => {
     assert.deepEqual(s.tests.map((t) => t.file), ['tests/basket.spec.ts', 'tests/basket.spec.ts']);
   });
 
-  test("a file the map doesn't know runs everything, with the reason", () => {
-    const s = selectTests(map, [change('modified', 'src/money.ts'), change('added', 'src/coupon.ts'), change('modified', 'README.md')]);
+  test("a file the map doesn't know runs everything, with the reason, Markdown in the project included", () => {
+    const s = selectTests(map, [change('modified', 'src/money.ts'), change('added', 'src/coupon.ts'), change('modified', 'content/faq.md')]);
     assert.deepEqual(s.runAll, [
       "src/coupon.ts (added) isn't in the map, so niddy can't tell which tests it affects",
-      "README.md (modified) isn't in the map, so niddy can't tell which tests it affects",
+      "content/faq.md (modified) isn't in the map, so niddy can't tell which tests it affects",
     ]);
     assert.match(formatSelection(s, [], 'test'), /Run all 4 tests:\n {2}- src\/coupon\.ts \(added\) isn't in the map/);
+  });
+
+  test('docs add nothing: READMEs, docs/, and Markdown outside the project', () => {
+    const changes = [change('modified', 'README.md'), change('added', 'docs/setup.md'), { ...change('modified', '../../packages/ui/guide.md'), repoPath: 'packages/ui/guide.md' }];
+    const s = selectTests(withIncomplete, changes);
+    assert.deepEqual(s.runAll, []);
+    assert.deepEqual(ids(s), [], 'not even the incomplete test: docs never change what a test does');
+    assert.deepEqual(s.ignored, [
+      { file: 'README.md', reason: 'docs' },
+      { file: 'docs/setup.md', reason: 'docs' },
+      { file: '../../packages/ui/guide.md', reason: 'Markdown outside the project' },
+    ]);
+    assert.match(formatSelection(s, changes, 'test'), /README\.md \(modified\): docs, adds no tests/);
+  });
+
+  test('docs globs come from the config, match paths from the repo root, and a file in the map is source whatever its name', () => {
+    const changes = [{ ...change('modified', 'handbook/intro.txt'), repoPath: 'apps/shop/handbook/intro.txt' }];
+    assert.equal(selectTests(map, changes).runAll.length, 1);
+    assert.deepEqual(selectTests(map, changes, { alwaysRunTags: [], docs: ['apps/shop/handbook/**'] }).ignored, [{ file: 'handbook/intro.txt', reason: 'docs' }]);
+    assert.deepEqual(ids(selectTests(map, [change('modified', 'src/home.ts')], { alwaysRunTags: [], docs: ['src/**'] })), ['loads']);
+  });
+
+  test('a renamed file counts as docs only if both its names are', () => {
+    assert.equal(selectTests(map, [change('renamed', 'docs/cart.md', 'src/content/cart.md')]).runAll.length, 1);
+    assert.equal(selectTests(map, [change('renamed', 'docs/cart.md', 'docs/basket.md')]).runAll.length, 0);
+  });
+
+  test('tests with an always-run tag run in every selection, docs-only and none included', () => {
+    const s = selectTests(tagged, [change('modified', 'src/money.ts')]);
+    assert.deepEqual(ids(s), ['adds', 'total', 'pays', 'boots']);
+    assert.deepEqual(s.tests.find((t) => t.id === 'boots')!.reasons, ['tagged @smoke, which always runs']);
+    assert.deepEqual(ids(selectTests(tagged, [change('modified', 'README.md')])), ['boots']);
+    assert.deepEqual(ids(selectTests(tagged, [])), ['boots']);
+    assert.deepEqual(ids(selectTests(tagged, [], { alwaysRunTags: ['@critical'], docs: [] })), []);
+  });
+
+  test('a map from before tags were recorded finds the tag in the title', () => {
+    const old = buildMap([{ ...rec('home @smoke', 'tests/home.spec.ts', ['src/home.ts']), schema: 4, test: { id: 'old', file: 'tests/home.spec.ts', titlePath: ['home @smoke'], project: 'chromium' } }], map.meta);
+    assert.equal(old.tests.old.tags, null);
+    assert.deepEqual(ids(selectTests(old, [])), ['old']);
   });
 
   test('a test with an incomplete recording runs whenever anything changed', () => {
