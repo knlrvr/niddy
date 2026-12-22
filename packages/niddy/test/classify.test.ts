@@ -82,3 +82,23 @@ describe('missCounts', () => {
     assert.deepEqual(counts, { audits: 2, raw: 3, 'likely flaky': 1, 'likely regression': 1, unclear: 1 });
   });
 });
+
+describe('flake repro history', () => {
+  test('a test repro saw pass and fail is likely flaky, even with a clean main history', () => {
+    const c = classifyMiss(miss(['failed']), history(passes(MIN_HISTORY)), { passed: 12, failed: 10 });
+    assert.equal(c.label, 'likely flaky');
+    assert.equal(c.reason, 'niddy flake repro saw it fail in 10 of 22 runs and pass in the rest');
+    assert.deepEqual(c.evidence.repro, { passed: 12, failed: 10 });
+  });
+
+  test('repro runs that only passed, or only failed, change nothing; always failing on main still wins', () => {
+    assert.equal(classifyMiss(miss(['failed']), history(passes(MIN_HISTORY)), { passed: 20, failed: 0 }).label, 'likely regression');
+    assert.equal(classifyMiss(miss(['failed']), history(Array<TestOutcome>(MIN_HISTORY).fill('failed')), { passed: 3, failed: 3 }).label, 'unclear');
+  });
+
+  test('knownFlaky: repro alone makes a test known flaky, with its counts', async () => {
+    const { knownFlaky } = await import('../src/classify.ts');
+    assert.equal(knownFlaky(history(passes(3)), 'cart', { passed: 5, failed: 0 }), null);
+    assert.deepEqual(knownFlaky(history(passes(3)), 'cart', { passed: 5, failed: 2 }), { mainRuns: 3, failingRuns: 0, repro: { passed: 5, failed: 2 } });
+  });
+});

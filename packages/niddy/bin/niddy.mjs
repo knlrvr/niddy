@@ -62,9 +62,11 @@
 //     each labelled by how strong the evidence is. --html writes a failing run beside a passing one.
 //     See src/flake/.
 //
-//   npx niddy flake clusters [--dir <path>] [--json]
+//   npx niddy flake clusters [--dir <path>] [--map <file>] [--json]
 //     Explains every test with a flake manifest and groups those whose most likely explanation
-//     reads the same, ranked by tests affected times their failure rate.
+//     reads the same, ranked by tests affected times their failure rate. With a coverage map
+//     (--map, or the newest in <dir>/maps), names the files every test of a cluster touched and
+//     no stable test did.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -538,7 +540,12 @@ async function select() {
   if (flags('report').length) {
     const { htmlReport, pullRequestReport } = await import('../src/report.ts');
     const { knownFlaky, missCounts } = await import('../src/classify.ts');
+    const { explanationFor, reproHistory } = await import('../src/flake/history.ts');
+    const { readManifests } = await import('../src/flake/repro.ts');
     const { auditStats } = await import('../src/confidence.ts');
+    const outDir = path.resolve(flag('dir', '.niddy'));
+    const manifests = readManifests(outDir);
+    const repro = reproHistory(outDir, manifests);
     const { lineHash } = await import('../src/audit.ts');
     const input = timed('report', () => ({
       selection,
@@ -551,8 +558,8 @@ async function select() {
       flaky: selection.runAll.length
         ? []
         : selection.tests.flatMap((t) => {
-            const f = knownFlaky(audited.entries, t.id);
-            return f ? [{ ...t, ...f }] : [];
+            const f = knownFlaky(audited.entries, t.id, repro.get(t.id));
+            return f ? [{ ...t, ...f, ...(f.repro ? { explanation: explanationFor(outDir, t.id, manifests) } : {}) }] : [];
           }),
     }));
     // One file per --report: HTML for a name ending in .html, Markdown otherwise.
@@ -581,6 +588,7 @@ async function audit() {
   const { appendToLedger, auditedTests, LEDGER_SCHEMA, LedgerError, lineHash, rawMisses, readLedger, results, runTime, suiteResult } = await import('../src/audit.ts');
   const { timeSavedLines, wallClockRatio } = await import('../src/time-saved.ts');
   const { CLASSIFICATION_SCHEMA, classifyMiss, missCounts } = await import('../src/classify.ts');
+  const { reproHistory } = await import('../src/flake/history.ts');
   const { auditStats, percent } = await import('../src/confidence.ts');
   const { run, records } = loadRun();
   const { base, found, selection, config } = await makeSelection('audit');
@@ -628,7 +636,9 @@ async function audit() {
     readLedger(classificationsFile);
     line = appendToLedger(ledger, entry);
     // Each miss's label, from the main runs before this one, beside the ledger, never in it.
-    classified = misses.map((m) => ({ miss: m, ...classifyMiss(m, before.entries) }));
+    // A test flake repro has seen pass and fail is likely flaky, whatever main's history says.
+    const repro = reproHistory(path.resolve(flag('dir', '.niddy')));
+    classified = misses.map((m) => ({ miss: m, ...classifyMiss(m, before.entries, repro.get(m.id)) }));
     for (const { miss, label, reason, evidence } of classified) {
       appendToLedger(classificationsFile, {
         schema: CLASSIFICATION_SCHEMA,
@@ -878,9 +888,23 @@ async function flakeClusters() {
       failed.push(`${manifest.test.titlePath.join(' › ')}: ${e.message}`);
     }
   }
+  const history = await import('../src/flake/history.ts');
   const clusters = report.clusterTests(results);
+  // Coverage points each cluster at files: the map named, or the newest one recorded here.
+  const mapsDir = path.join(outDir, 'maps');
+  const newest = fs.existsSync(mapsDir)
+    ? fs
+        .readdirSync(mapsDir)
+        .filter((f) => f.endsWith('.json.gz'))
+        .map((f) => path.join(mapsDir, f))
+        .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0]
+    : undefined;
+  const mapFile = flag('map') ? path.resolve(flag('map')) : newest;
+  const coverage = mapFile ? readMapOrExit(mapFile) : null;
+  const flakyIds = new Set([...history.reproHistory(outDir, manifests)].filter(([, h]) => history.reproducedFlaky(h)).map(([id]) => id));
+  for (const c of clusters) c.files = coverage ? history.clusterFiles(c, coverage, flakyIds) : null;
   if (rest.includes('--json')) {
-    console.log(JSON.stringify({ tests: results.length, clusters, unexplained: results.filter((r) => !report.isExplanation(r.hypotheses[0])).map((r) => r.test.id), errors: failed }, null, 2));
+    console.log(JSON.stringify({ tests: results.length, map: mapFile ? shown(mapFile) : null, clusters, unexplained: results.filter((r) => !report.isExplanation(r.hypotheses[0])).map((r) => r.test.id), errors: failed }, null, 2));
     return;
   }
   if (!manifests.length) {
@@ -892,7 +916,10 @@ async function flakeClusters() {
     console.log(`\n${i + 1}. ${c.signature}`);
     console.log(`   ${c.tests.length} test${c.tests.length === 1 ? '' : 's'}, failing in ${Math.round((c.score / c.tests.length) * 100)}% of runs on average:`);
     for (const test of c.tests) console.log(`   - ${test.title} (${Math.round(test.failureRate * 100)}%, ${test.confidence})`);
+    if (c.files) console.log(c.files.length ? `   Files only these tests touch: ${c.files.join(', ')}` : '   No file is touched by these tests and no stable test.');
   }
+  if (!coverage) console.log('\nNo coverage map to point clusters at files: record one with npx niddy record, or pass --map <file>.');
+  else if (clusters.length) console.log(`\nFiles from ${shown(mapFile)}: those every test of a cluster touched and no stable test did.`);
   const unexplained = results.filter((r) => !report.isExplanation(r.hypotheses[0]));
   if (unexplained.length) console.log(`\nNo explanation with enough evidence yet: ${unexplained.map((r) => r.test.titlePath.join(' › ')).join('; ')}.`);
   for (const f of failed) console.log(`Couldn't explain ${f}`);

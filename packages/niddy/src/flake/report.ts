@@ -154,6 +154,8 @@ export type Cluster = {
   tests: { id: string; title: string; failureRate: number; confidence: Assessed['confidence'] }[];
   /** Tests affected × their mean failure rate: the ranking. */
   score: number;
+  /** Files every test of the cluster touched and no stable test did (history.ts); null without a map. */
+  files?: string[] | null;
 };
 
 /** Groups tests whose most likely explanation reads the same. Tests with no explanation aren't clustered. */

@@ -15,7 +15,18 @@ import type { RunPlan } from './sampling.ts';
 import type { Selection } from './select.ts';
 import { formatDuration, MIN_TIMED_RUNS } from './time-saved.ts';
 
-export type FlakyTest = { id: string; file: string; titlePath: string[]; project: string; mainRuns: number; failingRuns: number };
+export type FlakyTest = {
+  id: string;
+  file: string;
+  titlePath: string[];
+  project: string;
+  mainRuns: number;
+  failingRuns: number;
+  /** Its runs under `niddy flake repro`, when repro saw it both pass and fail. */
+  repro?: { passed: number; failed: number };
+  /** Explain's most likely explanation, with its label, when one has enough evidence. */
+  explanation?: string | null;
+};
 
 export type ReportInput = {
   selection: Selection;
@@ -26,7 +37,7 @@ export type ReportInput = {
   wall: { runs: number; ratio: number | null };
   counts: MissCounts;
   stats: AuditStats;
-  /** Tests in the selection that are known to be flaky on main. */
+  /** Tests in the selection known to be flaky: on main, or under `niddy flake repro`. */
   flaky: FlakyTest[];
 };
 
@@ -69,7 +80,7 @@ export type ReportModel = {
   rows: [string, string][];
   /** Why everything runs, or null when the selection applies. */
   runAll: { reason: string; rule: string }[] | null;
-  flaky: (TestRef & { mainRuns: number; failingRuns: number })[];
+  flaky: (TestRef & { mainRuns: number; failingRuns: number; repro?: { passed: number; failed: number }; explanation?: string | null })[];
   selected: { files: { file: string; reasons: string[] }[]; tests: (TestRef & { reasons: string[] })[] };
   /** The map's tests the selection skips, or null without a map. */
   skipped: TestRef[] | null;
@@ -128,7 +139,14 @@ export function reportModel(r: ReportInput): ReportModel {
   };
 }
 
-const flakyNote = (t: { mainRuns: number; failingRuns: number }) => `didn't pass cleanly in ${t.failingRuns} of ${plural(t.mainRuns, 'main run')}`;
+const flakyNote = (t: { mainRuns: number; failingRuns: number; repro?: { passed: number; failed: number }; explanation?: string | null }) =>
+  [
+    t.failingRuns ? `didn't pass cleanly in ${t.failingRuns} of ${plural(t.mainRuns, 'main run')}` : null,
+    t.repro ? `failed in ${t.repro.failed} of ${plural(t.repro.failed + t.repro.passed, 'run')} of niddy flake repro` : null,
+    t.explanation ? `most likely explanation: ${t.explanation}` : null,
+  ]
+    .filter(Boolean)
+    .join('; ');
 const selectedHeading = (m: ReportModel) => `Selected (${m.selected.tests.length}${m.selected.files.length ? ` tests, ${plural(m.selected.files.length, 'whole file')}` : ''})`;
 
 /** The report in Markdown, for a pull request comment or a job summary. */
