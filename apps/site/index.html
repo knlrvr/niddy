@@ -243,7 +243,8 @@
           <li class="is-done"><p><strong>A GitHub Action</strong>: one step with a <code>command</code> of <code>record</code>, <code>select</code> or <code>audit</code>. It saves main's maps and the audit ledger on a <code>niddy-data</code> branch, only ever adding commits, and puts the report in the job summary and, if you like, a pull request comment. Tested against a local git remote so far.</p></li>
           <li class="is-done"><p><strong>niddy on its own pull requests</strong>: niddy's repository runs this site's suite through the action, in shadow mode: main records the map, and each pull request gets the selection and its audit in the job summary.</p></li>
           <li class="is-done"><p><strong>Privacy documentation</strong>: what every file niddy writes contains, who can read it in CI, how long it's kept, and a threat model. URLs are stored without their query strings, and a test title can't mention anyone in a pull request comment.</p></li>
-          <li class="is-next"><p><strong>A performance budget</strong>: recording overhead, selection and lookup time, map size and report time, measured on the storefront, the site and the lab.</p></li>
+          <li class="is-done"><p><strong>A performance budget</strong>: <code>npm run budget</code> measures recording overhead, selection, map lookup and report time, and map and ledger size on the storefront, the site and the lab, against targets. Recording adds about 9% to the storefront's suite, and selection takes about 0.4 s, most of it Playwright listing the suite.</p></li>
+          <li class="is-next"><p><strong>History replay on real repositories</strong>: maps rebuilt for merged pull requests on a Next.js app, a Vite app and a monorepo, and the share of test time niddy would have skipped.</p></li>
           <li class="is-later"><p><strong>Flake explanations</strong>, once selection is in real use.</p></li>
         </ul>
       </section>

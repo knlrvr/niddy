@@ -55,7 +55,7 @@ It writes `.niddy/overhead.md` with the median and range of the suite's wall tim
 | Suite wall time | 6.04 s (5.80 to 6.56) | 6.57 s (6.19 to 7.39) | +8.8% |
 | Total test time | 21.04 s (19.54 to 23.29) | 23.37 s (21.56 to 27.32) | +11% |
 
-Those are 15 runs each way. Five can land a few points off either way, so use more before trusting a small change.
+Those are 15 runs each way. Five can land a few points off either way, so use more before trusting a small change. `npm run budget` from the repo root measures the same way on this app, the site and the coverage lab, along with selection time, map size and report time.
 
 The first measurement was +46% wall time. Three changes brought it down:
 

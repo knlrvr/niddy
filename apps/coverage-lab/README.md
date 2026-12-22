@@ -6,7 +6,7 @@ A second preview server on port 4175 serves the cross-origin frames: as `localho
 
 `tests/expected.json` lists, by hand, the source files each test must run and must not run, and the status of each attempt. Each test waits for whatever its must-run files put on the page: otherwise, on a slow machine, the test can end before that code runs, and a recording without it is right. `scripts/check.mjs` compares niddy's recordings against that list, and compares each attempt's status, worker and earlier tests in the worker against Playwright's own JSON report. It also scans every record for source code, which niddy must never store, and fails if it finds a line of any recorded file. The home page also loads `public/beacon.js`, a script with no source map, from a URL with a key in its query string, as a third-party script might: the check fails unless records list it as unmapped and none holds the key.
 
-The lab exists so every change to the recorder can be checked against ground truth, not against itself.
+The lab exists so every change to the recorder can be checked against ground truth, not against itself. Its worst cases make it slow to record on purpose: `npm run budget` shows recording more than doubling its suite time, almost all of it one test waiting out the 5 s timeout for a stopped service worker.
 
 ## Run it
 

@@ -82,6 +82,7 @@ Usage:
                                                          Markdown otherwise
          [--config <file>]                               settings (default: niddy.config.ts here)
          [--playwright-config <file>]                    the Playwright config to list and run the suite with
+         [--timings]                                     print how long each step took, before any run
   npx niddy audit --base <branch> [--run <name>]         after a full run: log what selection would have
          [--ledger <file>] [--pr <number>] [--json]      skipped, and any failure in it, to the ledger
          [--mode shadow|selective]                       (a pull request selective mode didn't sample is skipped)
@@ -356,6 +357,23 @@ async function planFor(command, config) {
  * files, the safety rules, overrides and compatibility checks, then the suite's structure. The
  * command name is for messages.
  */
+/** How long each step of a selection took, in order, for --timings. */
+const timings = [];
+/** Runs `fn`, counting its time as `step`: once per step, or added to an earlier one. */
+function timed(step, fn) {
+  const start = performance.now();
+  const done = () => {
+    const ms = performance.now() - start;
+    const known = timings.find((s) => s[0] === step);
+    if (known) known[1] += ms;
+    else timings.push([step, ms]);
+  };
+  const result = fn();
+  if (result instanceof Promise) return result.finally(done);
+  done();
+  return result;
+}
+
 async function makeSelection(command) {
   doctorModule = await import('../src/doctor.ts');
   expandModule = await import('../src/expand.ts');
@@ -371,7 +389,7 @@ async function makeSelection(command) {
 
   let config;
   try {
-    config = await loadConfig(process.cwd(), flag('config'));
+    config = await timed('config', () => loadConfig(process.cwd(), flag('config')));
   } catch (e) {
     console.error(`niddy ${command}: ${e.message}`);
     process.exit(1);
@@ -379,7 +397,7 @@ async function makeSelection(command) {
 
   let found;
   try {
-    found = findMapForBase(base, { dir: flag('dir', '.niddy') });
+    found = timed('map lookup', () => findMapForBase(base, { dir: flag('dir', '.niddy') }));
   } catch (e) {
     if (!(e instanceof FindMapError)) throw e;
     console.error(`niddy ${command}: ${e.message}`);
@@ -387,7 +405,7 @@ async function makeSelection(command) {
   }
   // Files the map doesn't know are linked through their importers, from a scan of the project.
   const { scanImports } = await import('../src/imports.ts');
-  const imports = scanImports(process.cwd());
+  const imports = timed('import scan', () => scanImports(process.cwd()));
   // The rules that look inside a changed file read it from the working tree.
   const readChanged = (file) => {
     try {
@@ -397,13 +415,13 @@ async function makeSelection(command) {
     }
   };
   // Files changed between an older map and the merge base count as changed, then the branch's own.
-  const changes = [...(found.found ? found.changedSinceMap : []), ...changedFiles(found.mergeBase)];
+  const changes = [...(found.found ? found.changedSinceMap : []), ...timed('changed files', () => changedFiles(found.mergeBase))];
   const selection = found.found
-    ? selectTests(found.map, changes, config, { read: readChanged, importersOf: (file) => imports.importersOf(file) })
+    ? timed('rules', () => selectTests(found.map, changes, config, { read: readChanged, importersOf: (file) => imports.importersOf(file) }))
     : { runAll: [{ rule: 'no-map', reason: `${found.reason} Record one on ${base} with niddy record.` }], tests: [], files: [], ignored: [], total: 0 };
   // A person asking for everything: [run-all] in a commit or the title, or the run-all label.
   const { overrides, pullRequestFromEnv } = await import('../src/overrides.ts');
-  const log = execFileSync('git', ['log', '--format=%H%x00%B%x1e', `${found.mergeBase}..HEAD`], { encoding: 'utf8' });
+  const log = timed('overrides', () => execFileSync('git', ['log', '--format=%H%x00%B%x1e', `${found.mergeBase}..HEAD`], { encoding: 'utf8' }));
   const commits = log
     .split('\x1e')
     .map((entry) => entry.trim())
@@ -413,7 +431,7 @@ async function makeSelection(command) {
   // A map recorded against another build, lockfile, collector or Playwright can't answer for this one.
   if (found.found) {
     const { mapMismatches, stateBeforeRun } = await import('../src/compatibility.ts');
-    selection.runAll.unshift(...mapMismatches(found.map.meta, stateBeforeRun(process.cwd(), found.map.meta)));
+    selection.runAll.unshift(...timed('compatibility', () => mapMismatches(found.map.meta, stateBeforeRun(process.cwd(), found.map.meta))));
   }
   selection.runAll.unshift(...asked);
   if (found.found && !selection.runAll.length) {
@@ -430,6 +448,7 @@ async function makeSelection(command) {
     };
     const ignored = new Set(selection.ignored.map((i) => i.file));
     const browserBranches = [];
+    const browserStart = performance.now();
     for (const change of changes) {
       if (ignored.has(change.path)) continue;
       const now = change.status === 'deleted' ? null : readChanged(change.path);
@@ -439,7 +458,8 @@ async function makeSelection(command) {
       if (whyNow) browserBranches.push(`${describeChange(change)} branches on the browser: ${whyNow}`);
       else if (whyBefore) browserBranches.push(`${describeChange(change)} branched on the browser before this change: ${whyBefore}`);
     }
-    const expanded = expand(selection, imports, browserBranches);
+    timings.push(['browser checks', performance.now() - browserStart]);
+    const expanded = timed('suite structure', () => expand(selection, imports, browserBranches));
     if (expanded) Object.assign(selection, expanded);
   }
   for (const note of found.skipped) console.error(`niddy ${command}: skipped a map it couldn't read: ${note}`);
@@ -462,9 +482,11 @@ async function select() {
   let audited = { lines: [], entries: [] };
   let labels = [];
   try {
-    audited = readLedger(ledgerPath());
-    wall = wallClockRatio(audited.entries);
-    if (flags('report').length) labels = readLedger(classificationsPath()).entries;
+    timed('ledger', () => {
+      audited = readLedger(ledgerPath());
+      wall = wallClockRatio(audited.entries);
+      if (flags('report').length) labels = readLedger(classificationsPath()).entries;
+    });
   } catch (e) {
     if (!(e instanceof LedgerError)) throw e;
     ledgerNote = `niddy select: can't use the audit ledger for a wall-clock estimate: ${e.message}`;
@@ -491,13 +513,7 @@ async function select() {
     const { knownFlaky, missCounts } = await import('../src/classify.ts');
     const { auditStats } = await import('../src/confidence.ts');
     const { lineHash } = await import('../src/audit.ts');
-    const flaky = selection.runAll.length
-      ? []
-      : selection.tests.flatMap((t) => {
-          const f = knownFlaky(audited.entries, t.id);
-          return f ? [{ ...t, ...f }] : [];
-        });
-    const input = {
+    const input = timed('report', () => ({
       selection,
       map: found.found ? found.map : null,
       plan,
@@ -505,16 +521,27 @@ async function select() {
       wall,
       counts: missCounts(audited.lines, audited.entries, labels, lineHash),
       stats: auditStats(audited.entries),
-      flaky,
-    };
+      flaky: selection.runAll.length
+        ? []
+        : selection.tests.flatMap((t) => {
+            const f = knownFlaky(audited.entries, t.id);
+            return f ? [{ ...t, ...f }] : [];
+          }),
+    }));
     // One file per --report: HTML for a name ending in .html, Markdown otherwise.
     for (const file of flags('report')) {
       const out = path.resolve(file);
       const asHtml = /\.html?$/i.test(out);
       fs.mkdirSync(path.dirname(out), { recursive: true });
-      fs.writeFileSync(out, asHtml ? htmlReport(input) : pullRequestReport(input));
+      const report = timed('report', () => (asHtml ? htmlReport(input) : pullRequestReport(input)));
+      fs.writeFileSync(out, report);
       if (!rest.includes('--json')) console.log(`Wrote the pull request report to ${shown(out)}${asHtml ? ', as one HTML page' : ''}.`);
     }
+  }
+  // From the process's start, so loading Node and niddy's modules counts too; before any run.
+  if (rest.includes('--timings')) {
+    const steps = timings.map(([step, ms]) => `${step} ${Math.round(ms)} ms`).join(', ');
+    console.error(`niddy select: took ${Math.round(performance.now())} ms: ${steps}.`);
   }
   if (rest.includes('--run')) process.exitCode = await runSelection(selection, found, plan);
 }

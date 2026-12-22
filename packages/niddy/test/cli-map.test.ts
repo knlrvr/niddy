@@ -178,6 +178,21 @@ test('niddy select lists the tests a change touched, with reasons, and runs ever
     assert.deepEqual(json.changes.map((c: { path: string }) => c.path), ['src/price.ts']);
     assert.equal(json.map.commit, head);
 
+    // --timings names every step in the order it ran, with the time since the process started.
+    const reportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-timings-'));
+    const timed = select('--base', 'HEAD', '--timings', '--report', path.join(reportDir, 'r.md'));
+    fs.rmSync(reportDir, { recursive: true, force: true });
+    assert.equal(timed.status, 0, timed.stderr);
+    const line = /niddy select: took (\d+) ms: (.*)\./.exec(timed.stderr);
+    assert.ok(line, timed.stderr);
+    const steps = line[2].split(', ').map((s) => /^(.+) (\d+) ms$/.exec(s)!);
+    assert.deepEqual(
+      steps.map((s) => s[1]),
+      ['config', 'map lookup', 'import scan', 'changed files', 'rules', 'overrides', 'compatibility', 'browser checks', 'suite structure', 'ledger', 'report'],
+    );
+    assert.ok(steps.reduce((sum, s) => sum + Number(s[2]), 0) <= Number(line[1]) + steps.length);
+    assert.doesNotMatch(select('--base', 'HEAD').stderr, /took/);
+
     // A build environment variable that differs from the map's: no file in the diff shows it, so
     // only the map's build fingerprint can tell.
     const withFlavor = (flavor: string, ...args: string[]) =>

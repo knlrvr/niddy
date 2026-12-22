@@ -4,7 +4,7 @@ Run the Playwright tests your change touched, and prove you skipped the rest saf
 
 niddy records which source files each Playwright test actually runs in the browser. From that map it picks the tests a pull request can affect, runs everything when it can't be sure, and audits the tests it skipped so every miss stays on the record.
 
-**Status: prototype.** Per-test coverage recording works and is checked against ground truth. `niddy select --run` runs only the tests a branch's changes touched, and what they depend on, and a catalogue of 44 bugs injected into the storefront shows it picks every test that catches one. After a full run, `niddy audit` adds a line to an append-only ledger: the selection niddy would have made, the run's result and every failure in a test it would have skipped. Each of those raw misses is labelled likely flaky, likely regression or unclear from the test's earlier runs on main, in a file of its own, and the raw count is always shown beside the labels. Each audit also prints an exact 95% upper bound on the miss rate (the share of audits that would have skipped tests and had a miss) and how often niddy would have run the whole suite instead. niddy starts in shadow mode: `select --run` shows the selection but runs the whole suite, so every run can be audited. With `mode: 'selective'` in `niddy.config.ts` it runs the selection, except on the 10% of pull requests (`auditShare`) picked for audit by a hash of their number, which run everything. `select` and `audit` print the test time the selection skips (the skipped tests' durations), and, once the ledger has 10 timed full runs, about how much wall-clock time that is. `select --report <file>` writes all of it as a Markdown pull request report: the selected tests and why, the skipped ones, time saved, the audit's raw misses and upper bound, the fallback rate, and known-flaky tests in the selection. Name the file `.html` for the same report as one self-contained page that works offline, and give `--report` twice for both. A GitHub Action (`action.yml`) records the map on main, selects and reports on pull requests, and keeps the ledger on a `niddy-data` branch. niddy's own repository runs its site's suite through it in shadow mode (`.github/workflows/niddy.yml`). [Privacy and security](#privacy-and-security) lists what every file niddy writes holds, who can read it and how long it's kept, with a threat model. niddy isn't on npm yet.
+**Status: prototype.** Per-test coverage recording works and is checked against ground truth. `niddy select --run` runs only the tests a branch's changes touched, and what they depend on, and a catalogue of 44 bugs injected into the storefront shows it picks every test that catches one. After a full run, `niddy audit` adds a line to an append-only ledger: the selection niddy would have made, the run's result and every failure in a test it would have skipped. Each of those raw misses is labelled likely flaky, likely regression or unclear from the test's earlier runs on main, in a file of its own, and the raw count is always shown beside the labels. Each audit also prints an exact 95% upper bound on the miss rate (the share of audits that would have skipped tests and had a miss) and how often niddy would have run the whole suite instead. niddy starts in shadow mode: `select --run` shows the selection but runs the whole suite, so every run can be audited. With `mode: 'selective'` in `niddy.config.ts` it runs the selection, except on the 10% of pull requests (`auditShare`) picked for audit by a hash of their number, which run everything. `select` and `audit` print the test time the selection skips (the skipped tests' durations), and, once the ledger has 10 timed full runs, about how much wall-clock time that is. `select --report <file>` writes all of it as a Markdown pull request report: the selected tests and why, the skipped ones, time saved, the audit's raw misses and upper bound, the fallback rate, and known-flaky tests in the selection. Name the file `.html` for the same report as one self-contained page that works offline, and give `--report` twice for both. A GitHub Action (`action.yml`) records the map on main, selects and reports on pull requests, and keeps the ledger on a `niddy-data` branch. niddy's own repository runs its site's suite through it in shadow mode (`.github/workflows/niddy.yml`). `npm run budget` checks a [performance budget](#performance-budget): recording adds about 9% to the storefront's suite, and selection takes about 0.4 s. [Privacy and security](#privacy-and-security) lists what every file niddy writes holds, who can read it and how long it's kept, with a threat model. niddy isn't on npm yet.
 
 ## Try it
 
@@ -45,6 +45,7 @@ Tests per source file:
 | `apps/site` | niddy's website, and niddy's first real test suite, which CI also runs selectively with `niddy select --run --mode selective` (`npm run check:run -w apps/site`), and the `niddy` workflow runs through the action in shadow mode on every pull request and push to main (`niddy.config.ts`). Its landing-page swatch shows the storefront's real map and selections. |
 | `apps/shop` | A Next.js storefront for a made-up tackle shop (App Router, Turbopack builds), 22 routes, 85 tests with a setup project, serial groups (one sharing a page made in `beforeAll`) and `beforeAll`, and hand-checked answers for 19 of them. `npm run faults -w apps/shop` injects 44 faults and checks selection picks every test that catches one; the latest results are in [`apps/shop/faults/RESULTS.md`](apps/shop/faults/RESULTS.md). |
 | `apps/coverage-lab` | Twenty-four tests with hand-checked answers: navigation scenarios (service workers and cross-site iframes included), pages shared across tests, and a retried test. Proves the recorder is complete, or says when it isn't. |
+| `scripts/budget.mjs` | The [performance budget](#performance-budget) (`npm run budget`): niddy's overhead, speed and storage on all three apps, against targets. |
 
 Users will install only `packages/niddy`. The apps are how it's built and proven.
 
@@ -106,6 +107,30 @@ jobs:
 - `niddy-data` holds no code, one folder per project (`working-directory`): `maps/` and `audit/`. niddy creates it on the first save and only ever adds commits to it. If another job pushed first, niddy fetches again and redoes its change on top, so no ledger line is lost.
 - Other inputs: `base`, `data-branch`, `run`, `playwright-args` and `report-retention-days` (14 by default). See `action.yml`, and [Privacy and security](#privacy-and-security) for what each file holds, who can read it and how long it's kept.
 
+## Performance budget
+
+`npm run budget` measures what niddy costs on the storefront, the site and the coverage lab, and exits with an error if an app misses a target. For each app it compares 5 suite runs with recording off and 5 with it on, alternating, after one warm-up. Then it records a map and audits the run in a throwaway clone where one source file has changed, gives the clone a ledger of 1,000 audits (about a year of a busy repository), and times `niddy select --timings` writing both reports. `select --timings` prints how long each step took. On an M-series Mac (10 CPUs, Chrome 161, Node 22), medians:
+
+| Measure | Storefront | Site | Coverage lab | Target |
+|---|---|---|---|---|
+| Attempts per run | 85 | 13 | 25 | |
+| Recording overhead, suite wall time | +9.3% (6.00 → 6.55 s) | +1.3% (2.39 → 2.42 s) | +140% (3.77 → 9.04 s), not held to the target | under 10% |
+| Added to a test, median | 22 ms | 24 ms | 10 ms | |
+| Selection time (`niddy select`, start to finish) | 411 ms | 360 ms | 364 ms | under 5 s |
+| of which Playwright's test list | 268 ms | 236 ms | 238 ms | |
+| Map lookup | 20 ms | 19 ms | 19 ms | under 250 ms |
+| Reading a 1,000-audit ledger | 13 ms | 4 ms | 6 ms | |
+| Report time (the audit's numbers, Markdown and HTML) | 5 ms | 3 ms | 3 ms | under 100 ms |
+| Map size per commit, gzipped | 6.2 KB | 1.4 KB | 2.1 KB | under 256 KB |
+| Maps on `niddy-data` at `keep-maps` 200 | 1.2 MB | 0.3 MB | 0.4 MB | |
+| One ledger line | 5.7 KB | 1.4 KB | 2.1 KB | |
+| `niddy record` | 85 ms | 80 ms | 81 ms | |
+
+- The coverage lab is the recorder's worst cases on purpose, so its overhead is shown but not held to the target. One test waits out the 5 s timeout for a service worker the browser stopped, which is 5.0 s of the 5.3 s; the others add 10 to 45 ms each, which is a lot on tests that take about 100 ms.
+- The storefront's 9.3% is close to the line: five runs can land a point or two either way, and fifteen gave 8.8% (see `apps/shop/README.md`).
+- Selection time is almost all Playwright listing the suite, which niddy needs to know what each test depends on. The rest is under 150 ms.
+- The overhead and selection targets are the design's starting points. The others were set from these numbers, with room for suites several times larger: a map grows with tests times files, and the ledger by one line per audit.
+
 ## Privacy and security
 
 niddy stores which files each test ran, not what's in them. It never copies source code: it refuses to write a record or map with a source map's `sourcesContent` in it, and `niddy doctor` fails if any record or saved map holds a line of your source. It doesn't record request or response bodies, headers, cookies, storage, console messages, screenshots or the page's text. CI artifacts get downloaded, shared and kept, so this section is written as if the wrong person will read them.
@@ -160,7 +185,7 @@ To remove everything the action saved, delete the `niddy-data` branch. The ledge
 - niddy turns off Chrome's RenderDocument feature during tests, because it discards a page's coverage on navigation.
 - Verified in the coverage lab with one worker and with two parallel workers, and on a Next.js storefront built with Turbopack. Retries are recorded: every attempt gets its own record.
 - Records browser code only. Next.js server components never reach the browser, so they're never in a record.
-- Recording adds about 9% to the storefront suite's wall time (83 tests in about 6 s).
+- Recording adds about 9% to the storefront suite's wall time (85 tests in about 6 s), and about 20 ms to a typical test, so a suite of very short tests pays more in proportion. See [Performance budget](#performance-budget).
 - Pages made outside the test's own context, such as one shared by a serial group from `beforeAll`, are recorded. Whatever runs in them between tests goes to the next test, so `beforeAll` work is in the first test's record; selection runs a serial group or a file with `beforeAll` as a whole anyway.
 - Coverage is read per function. If a minifier inlines a small module into a function that ran, the module counts as run even if its branch wasn't taken.
 - The GitHub Action is tested against a local git remote and runs on niddy's own repository, which is a single project with no forks sending pull requests so far. Until niddy is on npm, it runs its own copy of the CLI, but recording needs `niddy/playwright` in your project.
