@@ -10,8 +10,9 @@ import type { TestInfo } from '@playwright/test';
 /** Version of the record format written to .niddy/runs/<run>/*.json. */
 // 3 added `env`: the Playwright and browser versions. 4 added `sourceMaps`: how the maps that
 // named project files were written. 5 added `test.tags`. 6 added `attempt.startedAt`. 7 added
-// `events`: where the attempt's event recording is, if niddyEvents was on.
-export const RECORD_SCHEMA = 7;
+// `events`: where the attempt's event recording is, if niddyEvents was on. 8 added `stress`: the
+// CPU throttling, latency and workers `niddy flake repro` ran it under.
+export const RECORD_SCHEMA = 8;
 
 export type TestIdentity = {
   /** Playwright's test ID: stable across runs for the same file, title path and project. */

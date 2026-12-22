@@ -39,6 +39,7 @@ import { EventRecorder, resolveEventOptions, type NiddyEventOptions } from './ev
 import { CoverageMapper, type ScriptCoverage } from './map-coverage.ts';
 import { refuseSourcesContent, withoutUrlSecrets } from './privacy.ts';
 import { ServiceWorkerRecorder } from './service-workers.ts';
+import { applyStress, stressFromEnv } from './stress.ts';
 
 /** Launch arguments niddy needs. Chrome's RenderDocument discards a page's coverage on navigation. */
 export const niddyChromiumArgs = ['--disable-features=RenderDocument'];
@@ -66,6 +67,9 @@ type Mode = 'snapshot' | 'naive' | 'off';
 const closingReasons = new Set(['window.close', 'page.close', 'context.close']);
 const mode = (process.env.NIDDY_MODE ?? 'snapshot') as Mode;
 const runName = runNameFromEnv();
+// Set by `niddy flake repro`: the stress to run under, and event recording on whatever the config says.
+const stress = stressFromEnv();
+const forceEvents = process.env.NIDDY_EVENTS === '1';
 
 interface Recorder {
   start(): Promise<void>;
@@ -514,10 +518,11 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
       const startedAt = Date.now();
       const earlierTestsInWorker = [...niddyTestsInWorker];
       niddyTestsInWorker.push(testInfo.testId);
+      await applyStress(context, page, stress);
       if (mode === 'off') return use();
       const root = process.cwd();
       // Checked before the test runs, so a mistake in the settings fails it rather than recording.
-      const eventOptions = resolveEventOptions(niddyEvents);
+      const eventOptions = resolveEventOptions(forceEvents && niddyEvents === false ? true : niddyEvents);
       const events = eventOptions ? new EventRecorder(eventOptions, startedAt) : null;
       const [{ recorders, contextRecorders }] = await Promise.all([installRecording(context, page), events?.install(context, page)]);
       await use();
@@ -582,6 +587,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
         errors: errors.map(withoutUrlSecrets),
         env: { playwright: testInfo.config.version, browser: context.browser()?.version() ?? null },
         events: events && eventsFile ? { file: eventsFile, policy: events.policy.id } : null,
+        stress,
       };
 
       fs.mkdirSync(outDir, { recursive: true });
