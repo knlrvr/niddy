@@ -69,7 +69,7 @@
             <p class="swatch-loading">Loading the swatch…</p>
           </div>
         </div>
-        <p class="fine-print">A pretend suite. niddy doesn't select tests yet; today it records the map this would be read from.</p>
+        <p class="fine-print">A pretend suite. niddy can list the tests a change touched, but doesn't run that selection yet; this is read from the map it records.</p>
       </section>
 
       <section class="band stats" data-index="03" aria-labelledby="stats-title">
@@ -185,7 +185,7 @@
                 unchanged code). It stays on the record.
               </p>
             </div>
-            <figcaption>Example report. niddy doesn't select tests yet; this is what it's being built to post.</figcaption>
+            <figcaption>Example report. niddy doesn't post reports yet; this is what it's being built to post.</figcaption>
           </figure>
         </div>
       </section>
@@ -227,7 +227,8 @@
         <ul class="status-list">
           <li class="is-done"><p><strong>Per-test coverage recording</strong> across navigations, popups, iframes, web workers and service workers, read with <code>npx niddy map</code> and checked with <code>npx niddy doctor</code>.</p></li>
           <li class="is-done"><p><strong>One map per commit</strong>, saved with <code>npx niddy record</code>: each test with the files it ran, each file with its tests, and the lockfile and build it was made against.</p></li>
-          <li class="is-next"><p><strong>Selection engine</strong> with dependency expansion and safety rules.</p></li>
+          <li class="is-done"><p><strong>Test lookup</strong>: <code>npx niddy select</code> lists the tests a branch's changes touched, each with its reasons. Any file it can't place runs the whole suite.</p></li>
+          <li class="is-next"><p><strong>Selection engine</strong>: dependency expansion, safety rules, and running the selected tests.</p></li>
           <li class="is-next"><p><strong>Permanent shadow audit</strong> and the pull request report.</p></li>
           <li class="is-later"><p><strong>Flake explanations</strong>, once selection is in real use.</p></li>
         </ul>

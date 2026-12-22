@@ -4,7 +4,7 @@ Run the Playwright tests your change touched, and prove you skipped the rest saf
 
 niddy records which source files each Playwright test actually runs in the browser. From that map it will pick the tests a pull request can affect, run everything when it can't be sure, and keep auditing the tests it skipped so every miss is published.
 
-**Status: prototype.** Per-test coverage recording works and is checked against ground truth. Selection and the audit are next. niddy isn't on npm yet.
+**Status: prototype.** Per-test coverage recording works and is checked against ground truth. `niddy select` lists the tests a branch's changes touched; running them, the safety rules and the audit are next. niddy isn't on npm yet.
 
 ## Try it
 
@@ -50,7 +50,7 @@ Users will install only `packages/niddy`. The apps are how it's built and proven
 
 ## Using it in your own suite
 
-See the [quickstart](apps/site/docs.html). In short: import `test` from `niddy/playwright`, launch Chromium with `niddyChromiumArgs`, add `niddyGlobalSetup` to `globalSetup`, build with source maps, run your tests, then `npx niddy doctor` to check the setup, see how many tests were recorded and confirm no record holds your source code, and `npx niddy map`. `npx niddy record` saves the run as one map for the current commit, at `.niddy/maps/<commit>.json.gz`, with the lockfile's hash and a fingerprint of the build it ran against; `npx niddy map --map <file>` reads it back.
+See the [quickstart](apps/site/docs.html). In short: import `test` from `niddy/playwright`, launch Chromium with `niddyChromiumArgs`, add `niddyGlobalSetup` to `globalSetup`, build with source maps, run your tests, then `npx niddy doctor` to check the setup, see how many tests were recorded and confirm no record holds your source code, and `npx niddy map`. `npx niddy record` saves the run as one map for the current commit, at `.niddy/maps/<commit>.json.gz`, with the lockfile's hash and a fingerprint of the build it ran against; `npx niddy map --map <file>` reads it back. `npx niddy select --base main` finds the map at the branch's merge base with `main` and lists the tests the branch's changes touched, each with its reasons (`--json` for the same as data).
 
 ## Known limits
 
@@ -61,6 +61,7 @@ See the [quickstart](apps/site/docs.html). In short: import `test` from `niddy/p
 - Recording adds about 9% to the storefront suite's wall time (83 tests in about 6 s).
 - Pages made outside the test's own context, such as one shared by a serial group from `beforeAll`, are recorded. Whatever runs in them between tests goes to the next test, so `beforeAll` work is in the first test's record; selection runs a serial group or a file with `beforeAll` as a whole anyway.
 - Coverage is read per function. If a minifier inlines a small module into a function that ran, the module counts as run even if its branch wasn't taken.
+- `niddy select` lists tests but doesn't run them yet. Any changed file the map doesn't know, such as a README, a config file or a new module, runs the whole suite until the docs-only, safety and import-scan rules land.
 - Records source files only. Request bodies, cookies and storage are never recorded, and source code is never copied: niddy refuses to write a record or map with a source map's `sourcesContent` in it, and `niddy doctor` fails if any record or saved map holds a line of your source.
 - A map's build fingerprint covers the bundler's version, its config files, the tsconfig they extend and the `build` script. A build option set some other way, such as an environment variable or an extra file, counts only if you pass it to `niddy record` with `--build-env` or `--build-input`.
 

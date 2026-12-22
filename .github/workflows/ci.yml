@@ -43,7 +43,7 @@ jobs:
       - name: Coverage lab on two parallel workers, three runs in a row
         run: npm run prove:parallel -w apps/coverage-lab
 
-      - name: Next.js storefront (fails unless every test is recorded and the checked ones match)
+      - name: Next.js storefront (fails unless every test is recorded, the checked ones match, and a cart total change selects exactly its tests)
         run: npm run shop
         env:
           NEXT_TELEMETRY_DISABLED: '1'
