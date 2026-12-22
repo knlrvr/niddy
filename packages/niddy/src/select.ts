@@ -13,8 +13,11 @@
 // - Tests tagged with an always-run tag (@smoke by default) run in every selection.
 // - A docs file the map doesn't know adds nothing: one matching the config's `docs` globs, or
 //   Markdown outside the project directory.
-// - Any other changed file, one the map doesn't know, runs everything. Later rules (the import
-//   scan, test helpers) narrow that; until they do, niddy runs more.
+// - Any other file the map doesn't know (a new file, a type-only file, a CSS module) links
+//   through the files that import it: it selects the tests that touched its importers, found
+//   through the import scan (imports.ts), and test files that import it run whole. Every chain of
+//   importers has to reach the map or a test file. If one ends at a file no test ran, or nothing
+//   imports it, or the file was deleted, everything runs.
 
 import { mapPaths, type ChangedFile } from './changed-files.ts';
 import { defaults, matchesAny, type ResolvedConfig } from './config.ts';
@@ -64,7 +67,69 @@ function hasTag(t: MapTest, tags: string[]): string | undefined {
 export type SelectOptions = {
   /** A changed file's text, by project path, for the rules that look inside (default: none). */
   read?: (projectPath: string) => string | null;
+  /** The files that import a file, by project path, from the import scan (default: none known). */
+  importersOf?: (projectPath: string) => string[];
 };
+
+type Link = { ok: true; tests: Map<string, string>; testFiles: string[] } | { ok: false; reason: RunAllReason };
+
+/**
+ * Follows a file the map doesn't know up through its importers. Each importer the map knows gives
+ * its tests (keyed to the reason), each test file that imports it runs whole, and an importer the
+ * map doesn't know is followed further. Fails if a chain ends without reaching either.
+ */
+function linkThroughImporters(
+  change: ChangedFile,
+  map: CoverageMap,
+  isTestFile: (p: string) => boolean,
+  importersOf: (p: string) => string[],
+  ruleFor: (p: string) => RunAllReason | null,
+): Link {
+  const start = change.path;
+  const through = new Map<string, string>(); // file -> the file it imports on the way to `start`
+  const queue = [start];
+  const tests = new Map<string, string>();
+  const testFiles: string[] = [];
+  const chain = (file: string) => {
+    const hops: string[] = [];
+    for (let f = through.get(file); f && f !== start; f = through.get(f)) hops.push(f);
+    return hops.length ? ` through ${hops.join(' → ')}` : '';
+  };
+  while (queue.length) {
+    const file = queue.shift()!;
+    if (file !== start) {
+      if (isTestFile(file)) {
+        testFiles.push(file);
+        continue;
+      }
+      if (map.files[file]?.length) {
+        const reason = `touched ${file}, which imports ${describe(change)}${chain(file)}`;
+        for (const id of map.files[file]) if (!tests.has(id)) tests.set(id, reason);
+        continue;
+      }
+      // An importer the map doesn't know may be one the safety rules cover, such as a server component.
+      const rule = ruleFor(file);
+      if (rule) {
+        const why = rule.reason.slice(rule.reason.indexOf(': ') + 2);
+        return { ok: false, reason: { rule: rule.rule, reason: `${describe(change)} is imported${chain(file)} by ${file}: ${why}` } };
+      }
+    }
+    const importers = importersOf(file);
+    if (importers.length === 0) {
+      const why =
+        file === start
+          ? `${describe(change)} isn't in the map, and nothing in the project imports it`
+          : `${describe(change)} is imported${chain(file)} by ${file}, which no test ran and nothing imports`;
+      return { ok: false, reason: { rule: 'not-in-map', reason: why } };
+    }
+    for (const importer of importers) {
+      if (through.has(importer) || importer === start) continue;
+      through.set(importer, file);
+      queue.push(importer);
+    }
+  }
+  return { ok: true, tests, testFiles };
+}
 
 export function selectTests(
   map: CoverageMap,
@@ -86,6 +151,7 @@ export function selectTests(
   const ignored: Selection['ignored'] = [];
   let codeChanged = false;
 
+  const isTestFile = (p: string) => testFiles.has(p) || TEST_FILE.test(p);
   for (const change of changes) {
     const paths = mapPaths(change);
     const asTestFile = paths.filter((p) => testFiles.has(p));
@@ -120,7 +186,19 @@ export function selectTests(
         continue;
       }
       codeChanged = true;
-      runAll.push({ rule: 'not-in-map', reason: `${describe(change)} isn't in the map, so niddy can't tell which tests it affects` });
+      if (change.status === 'deleted' || !options.importersOf) {
+        runAll.push({ rule: 'not-in-map', reason: `${describe(change)} isn't in the map, so niddy can't tell which tests it affects` });
+        continue;
+      }
+      // Importers have project paths only, so the config's globs (from the repo root) don't apply to them.
+      const ruleFor = (p: string) => safetyRule({ status: 'modified', path: p, repoPath: p }, { runEverything: [], inMap, read });
+      const link = linkThroughImporters(change, map, isTestFile, options.importersOf, ruleFor);
+      if (!link.ok) {
+        runAll.push(link.reason);
+        continue;
+      }
+      for (const [id, reason] of link.tests) add(id, reason);
+      for (const file of link.testFiles) addFile(file, `it imports ${describe(change)}`);
       continue;
     }
     codeChanged = true;

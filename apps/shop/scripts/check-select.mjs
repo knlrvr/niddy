@@ -3,7 +3,9 @@
 //     records touched that file, every test tests/expected.json says by hand must touch it, and
 //     the @smoke tests, which always run;
 //   - one that only edits the README must select the @smoke tests and nothing else;
-//   - one that edits an API route must run everything, naming the server-code rule.
+//   - one that edits an API route must run everything, naming the server-code rule;
+//   - one that moves the free-shipping threshold into a new file, which totals.ts imports, must
+//     select the same tests as the first: the new file links through its importer.
 //
 // Run after the suite. The pull requests are made in a throwaway clone of this repo at HEAD, so
 // the working tree here is never touched: the run's map is saved there as HEAD's, the files are
@@ -41,6 +43,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-shop-select-'));
 let selection;
 let docsOnly;
 let apiRoute;
+let newFile;
+const added = 'src/lib/free-shipping.ts';
 const route = 'src/app/api/products/route.ts';
 try {
   const clone = path.join(tmp, 'repo');
@@ -67,6 +71,15 @@ try {
   execFileSync('git', ['-C', clone, 'checkout', '-q', '--', '.']);
   fs.appendFileSync(path.join(app, route), '\n// A server-side change.\n');
   apiRoute = select();
+
+  // The fourth adds a file and imports it from the cart total.
+  execFileSync('git', ['-C', clone, 'checkout', '-q', '--', '.']);
+  fs.writeFileSync(path.join(app, added), 'export const FREE_SHIPPING_FROM = 100;\n');
+  fs.writeFileSync(
+    file,
+    `import { FREE_SHIPPING_FROM } from './free-shipping';\n${before.replace('subtotal >= 100', 'subtotal >= FREE_SHIPPING_FROM')}`,
+  );
+  newFile = select();
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
@@ -95,6 +108,12 @@ if (JSON.stringify(docsOnly.ignored) !== JSON.stringify([{ file: 'README.md', re
 const routeRules = apiRoute.runAll.map((r) => r.rule);
 if (JSON.stringify(routeRules) !== '["server-code"]') problems.push(`an API route change should run everything by the server-code rule, but gave ${JSON.stringify(apiRoute.runAll)}`);
 
+const newSelected = newFile.tests.map((t) => t.id).sort();
+if (newFile.runAll.length) problems.push(`a new file imported by ${changed} ran everything: ${newFile.runAll.map((r) => r.reason).join('; ')}`);
+if (JSON.stringify(newSelected) !== JSON.stringify(selected)) problems.push(`a new file imported by ${changed} selected ${newSelected.length} tests, not the ${selected.length} a change to ${changed} selects`);
+const linked = newFile.tests.filter((t) => t.reasons.some((r) => r.includes(`imports ${added} (added)`))).length;
+if (linked === 0) problems.push(`no test was linked to ${added} through ${changed}`);
+
 if (problems.length || selected.length === 0) {
   console.error(`niddy select on a change to ${changed} is wrong: ${problems.join('. ') || 'it selected nothing'}.`);
   process.exit(1);
@@ -103,4 +122,5 @@ console.log(
   `Changing the cart total (${changed}) selects ${selected.length} of ${selection.total} tests: exactly the ones the records link to it, including all ${byHand.length} listed by hand, plus ${smoke.length} @smoke test(s).`,
 );
 console.log(`Changing only the README selects the ${smoke.length} @smoke test(s) and nothing else.`);
+console.log(`Adding ${added}, imported by ${changed}, links through it: the same ${newSelected.length} tests, ${linked} of them for the new file.`);
 console.log(`Changing an API route (${route}) runs everything: ${apiRoute.runAll[0].reason} [server-code].`);
