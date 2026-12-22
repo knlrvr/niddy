@@ -1,7 +1,7 @@
 Two requests race, and the page shows whichever answer came last.
 Kind: race
 Test: staff picks show the saved season
-Explanation: order: response(GET /api/picks) after response(GET /api/picks/saved)
+Explanation: order: response GET /api/picks/saved before response GET /api/picks
 
 diff --git a/apps/shop/src/app/api/picks/route.ts b/apps/shop/src/app/api/picks/route.ts
 new file mode 100644

@@ -1,0 +1,20 @@
+A test that fails at random, with nothing in the run to tell why.
+Kind: noise
+Test: the questions page has a heading
+Explanation: none
+
+diff --git a/apps/shop/tests/flaky/noise.spec.ts b/apps/shop/tests/flaky/noise.spec.ts
+new file mode 100644
+index 0000000..18a0801
+--- /dev/null
++++ b/apps/shop/tests/flaky/noise.spec.ts
+@@ -0,0 +1,9 @@
++import { expect, test } from 'niddy/playwright';
++
++// Planted noise: the app does the same every time, and the test fails at random at the end.
++// Nothing in the runs tells failing from passing, so Explain must report no explanation.
++test('the questions page has a heading', async ({ page }) => {
++  await page.goto('/faq');
++  await expect(page.getByRole('heading', { name: 'Questions' })).toBeVisible();
++  expect(Math.random(), 'planted noise: fails at random').toBeGreaterThan(0.5);
++});

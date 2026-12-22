@@ -1,7 +1,7 @@
 The test reads a button's position while its dialog is still moving, and clicks there later.
 Kind: animation
 Test: applying gear filters confirms them
-Explanation: value: action(click) target
+Explanation: value: click landed on div [testid=dialog-backdrop]
 
 diff --git a/apps/shop/src/app/api/filters/route.ts b/apps/shop/src/app/api/filters/route.ts
 new file mode 100644

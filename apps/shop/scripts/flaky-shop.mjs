@@ -6,7 +6,8 @@
 //   <one line: what goes wrong>
 //   Kind: race | timing | order | state | environment | animation
 //   Test: <the title of the test it makes flaky>
-//   Explanation: <the evidence an explanation should lead with>
+//   Explanation: <the signature Explain's top hypothesis should have, or `none` for noise>
+//   Repro: <extra flags for niddy flake repro, if it needs any> (optional)
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -29,7 +30,7 @@ export function readFlakes(names = []) {
       const file = path.join(flakesDir, `${name}.patch`);
       const lines = fs.readFileSync(file, 'utf8').split('diff --git')[0].trim().split('\n');
       const field = (key) => lines.find((l) => l.startsWith(`${key}: `))?.slice(key.length + 2) ?? '';
-      return { name, file, what: lines[0], kind: field('Kind'), test: field('Test'), explanation: field('Explanation') };
+      return { name, file, what: lines[0], kind: field('Kind'), test: field('Test'), explanation: field('Explanation'), repro: field('Repro').split(' ').filter(Boolean) };
     });
   for (const n of names) if (!flakes.some((f) => f.name === n)) throw new Error(`No flake named "${n}" in ${path.relative(process.cwd(), flakesDir)}.`);
   return flakes;
@@ -38,9 +39,10 @@ export function readFlakes(names = []) {
 /**
  * Makes the clone, applies `flakes`, builds the storefront and calls `use(app)` with the clone's
  * storefront directory. The clone is removed afterwards unless `keep` names a directory to
- * leave it in.
+ * leave it in. With `workingNiddy`, the clone gets niddy's source from the working tree, committed
+ * or not, so a check runs the niddy being changed.
  */
-export function withFlakyShop(flakes, use, { keep } = {}) {
+export function withFlakyShop(flakes, use, { keep, workingNiddy = false } = {}) {
   const tmp = keep ? path.resolve(keep) : fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-flaky-'));
   try {
     const clone = path.join(tmp, 'repo');
@@ -54,6 +56,13 @@ export function withFlakyShop(flakes, use, { keep } = {}) {
     if (!fast || spawnSync('cp', [...fast, ...modules]).status !== 0) {
       fs.rmSync(modules[1], { recursive: true, force: true });
       execFileSync('cp', ['-R', ...modules]);
+    }
+    if (workingNiddy) {
+      for (const dir of ['src', 'bin']) {
+        const to = path.join(clone, 'packages', 'niddy', dir);
+        fs.rmSync(to, { recursive: true, force: true });
+        fs.cpSync(path.join(top, 'packages', 'niddy', dir), to, { recursive: true });
+      }
     }
     // node_modules/niddy links to the clone's own packages/niddy, whose dist/ isn't in git.
     execFileSync(process.execPath, [path.join(clone, 'packages', 'niddy', 'scripts', 'build.mjs')], { cwd: clone, stdio: 'ignore' });

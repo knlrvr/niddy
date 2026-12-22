@@ -85,6 +85,21 @@ describe('assess', () => {
     assert.match(h.missing.join(), /holding in 2 separate executions \(it holds in 1\)/);
   });
 
+  test('not enough evidence: a big split the correction doesn\'t keep', () => {
+    // 6 of 10 failing runs against 1 of 10 passing: an effect of 0.5 and p of about 0.03, but
+    // beside a second candidate the corrected q is about 0.06.
+    const runs = [
+      ...many(6, () => failingRun('flake-a')), ...many(4, () => run('failed', passingRun('x').events, 'flake-b')),
+      ...many(1, () => run('passed', failingRun('x').events, 'flake-a')), ...many(9, () => passingRun('flake-b')),
+    ];
+    const alignment = alignRuns(runs);
+    const [found] = groupHypotheses(alignment, extractFacts(alignment));
+    const unrelated = { ...found, failing: { with: 5, of: 10 }, passing: { with: 5, of: 10 }, effect: 0 };
+    const [h] = assess(alignment, [found, unrelated]);
+    assert.ok(h.effect >= 0.5 && h.p < 0.05 && h.q >= 0.05, `effect ${h.effect}, p ${h.p}, q ${h.q}`);
+    assert.equal(h.confidence, 'not enough evidence');
+  });
+
   test('not enough evidence: under ten runs on a side, however clean', () => {
     const runs = ['flake-a', 'flake-b'].flatMap((e) => [...many(4, () => passingRun(e)), ...many(4, () => failingRun(e))]);
     const h = top(runs);

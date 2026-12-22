@@ -1,0 +1,85 @@
+// Validates Explain on the planted flakes (flakes/*.patch): in the flaky storefront, built with
+// the working tree's niddy, each planted test is rerun with `niddy flake repro` until it has 10
+// passing and 10 failing runs, then explained. Fails unless
+//   - for at least 5 of the 6 planted flakes, the top hypothesis has the patch's expected
+//     signature (its `Explanation:` line) and is labelled strong, and
+//   - the noise test (Kind: noise), which fails at random, gets no explanation at all: nothing
+//     at suggestive or above.
+//
+//   node scripts/explain-check.mjs [<flake name>...] [--write] [--keep <dir>]
+//
+// --write writes the table to flakes/EXPLAINED.md; --keep leaves the clone in <dir>/repo.
+
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { signature } from '../../../packages/niddy/src/flake/report.ts';
+import { flakesDir, readFlakes, withFlakyShop } from './flaky-shop.mjs';
+
+const REQUIRED = 5;
+
+const args = process.argv.slice(2);
+const option = (name) => {
+  const i = args.indexOf(name);
+  return i < 0 ? undefined : args.splice(i, 2)[1];
+};
+const keep = option('--keep');
+const write = args.includes('--write');
+const flakes = readFlakes(args.filter((a) => !a.startsWith('--')));
+
+const rows = withFlakyShop(
+  flakes,
+  (app) => {
+    const niddy = path.join(app, '..', '..', 'packages', 'niddy', 'bin', 'niddy.mjs');
+    // CI=1: Playwright starts its own server rather than reuse one on the port.
+    const env = { ...process.env, CI: '1', NEXT_TELEMETRY_DISABLED: '1' };
+    const node = (cliArgs) => spawnSync(process.execPath, [niddy, ...cliArgs], { cwd: app, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    return flakes.map((flake) => {
+      console.log(`${flake.name}: reproducing "${flake.test}"…`);
+      const repro = node(['flake', 'repro', flake.test, '--playwright-config', 'playwright.flaky.config.ts', '--json', ...flake.repro]);
+      if (repro.status !== 0) return { flake, error: `repro failed: ${`${repro.stdout}\n${repro.stderr}`.trim().split('\n').slice(-8).join('\n')}` };
+      const explained = node(['flake', 'explain', flake.test, '--json', '--top', '10']);
+      if (explained.status !== 0) return { flake, error: `explain failed: ${explained.stderr.trim()}` };
+      const result = JSON.parse(explained.stdout);
+      const top = result.hypotheses[0] ?? null;
+      const reported = result.hypotheses.filter((h) => h.confidence !== 'not enough evidence');
+      return { flake, result, top, got: top ? signature(top.lead) : null, reported };
+    });
+  },
+  { keep, workingNiddy: true },
+);
+
+const planted = rows.filter((r) => r.flake.kind !== 'noise');
+const noise = rows.filter((r) => r.flake.kind === 'noise');
+const right = (r) => !r.error && r.got === r.flake.explanation && r.top.confidence === 'strong';
+const quiet = (r) => !r.error && r.reported.length === 0;
+
+const cell = (s) => String(s).replace(/\|/g, '\\|');
+const table = [
+  '| Flake | Runs (failed / passed) | Top hypothesis | Label | Evidence | As planted |',
+  '| --- | --- | --- | --- | --- | --- |',
+  ...rows.map((r) => {
+    if (r.error) return `| \`${r.flake.name}\` | | ${cell(r.error.split('\n')[0])} | | | no |`;
+    const t = r.top;
+    const evidence = t ? `${t.failing.with} of ${t.failing.of} failing, ${t.passing.with} of ${t.passing.of} passing` : '';
+    const ok = r.flake.kind === 'noise' ? (quiet(r) ? 'yes: nothing reported' : `no: ${r.reported.length} reported`) : right(r) ? 'yes' : `no: expected ${cell(r.flake.explanation)}`;
+    return `| \`${r.flake.name}\` | ${r.result.failed} / ${r.result.passed} | ${t ? cell(r.got) : 'none'} | ${t?.confidence ?? ''} | ${evidence} | ${ok} |`;
+  }),
+].join('\n');
+console.log(`\n${table}\n`);
+
+const problems = [];
+const rightCount = planted.filter(right).length;
+if (planted.length && rightCount < Math.min(REQUIRED, planted.length)) problems.push(`${rightCount} of ${planted.length} planted flakes explained as planted, at strong; at least ${Math.min(REQUIRED, planted.length)} must be`);
+for (const r of noise) if (!quiet(r)) problems.push(`${r.flake.name}: ${r.error ?? `reported ${r.reported.map((h) => `${signature(h.lead)} [${h.confidence}]`).join('; ')}`}`);
+for (const r of planted) if (r.error) problems.push(`${r.flake.name}: ${r.error}`);
+
+if (write) {
+  const intro = `# Planted flakes: what Explain says\n\nWritten by \`node scripts/explain-check.mjs --write\`: each planted test in the flaky storefront was rerun with \`niddy flake repro\` until it had 10 passing and 10 failing runs, then explained with \`niddy flake explain\`. At least ${REQUIRED} of the ${planted.length} planted flakes must have the expected explanation first, labelled strong, and the noise test must get no explanation.\n\n`;
+  fs.writeFileSync(path.join(flakesDir, 'EXPLAINED.md'), `${intro}${table}\n`);
+}
+if (problems.length) {
+  console.error(problems.map((p) => `- ${p}`).join('\n'));
+  process.exit(1);
+}
+console.log(`Explain check passed: ${rightCount} of ${planted.length} planted flakes explained as planted, at strong${noise.length ? ', and the noise test got no explanation' : ''}.`);
