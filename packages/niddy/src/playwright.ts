@@ -41,6 +41,7 @@ import { CoverageMapper, type ScriptCoverage } from './map-coverage.ts';
 import { refuseSourcesContent, withoutUrlSecrets } from './privacy.ts';
 import { ServiceWorkerRecorder } from './service-workers.ts';
 import { applyStress, stressFromEnv } from './stress.ts';
+import { applyIntervention, interventionFromEnv } from './intervene.ts';
 
 /** Launch arguments niddy needs. Chrome's RenderDocument discards a page's coverage on navigation. */
 export const niddyChromiumArgs = ['--disable-features=RenderDocument'];
@@ -70,6 +71,8 @@ const mode = (process.env.NIDDY_MODE ?? 'snapshot') as Mode;
 const runName = runNameFromEnv();
 // Set by `niddy flake repro`: the stress to run under, and event recording on whatever the config says.
 const stress = stressFromEnv();
+// Set by `niddy flake verify` for its intervention batches only.
+const intervention = interventionFromEnv();
 const forceEvents = process.env.NIDDY_EVENTS === '1';
 
 interface Recorder {
@@ -520,6 +523,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
       const earlierTestsInWorker = [...niddyTestsInWorker];
       niddyTestsInWorker.push(testInfo.testId);
       await applyStress(context, page, stress);
+      await applyIntervention(context, intervention);
       if (mode === 'off') return use();
       const root = process.cwd();
       // Checked before the test runs, so a mistake in the settings fails it rather than recording.

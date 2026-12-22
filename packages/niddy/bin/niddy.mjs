@@ -62,6 +62,13 @@
 //     each labelled by how strong the evidence is. --html writes a failing run beside a passing one.
 //     See src/flake/.
 //
+//   npx niddy flake verify <test> [--delay "<METHOD> <path>"] [--ms 500] [--runs 30] [--batch 5] [--whole-file] [--json]
+//     Tests an explanation by intervening: a control batch runs the test as is, an intervention
+//     batch with one response delayed (by default the one the most likely explanation names),
+//     alternating in batches of --batch, the control with the same route and no delay, and
+//     a one-sided Fisher's exact test says whether the delay made it fail more often: supported or
+//     not supported, never proof. See src/flake/verify.ts and src/intervene.ts.
+//
 //   npx niddy flake clusters [--dir <path>] [--map <file>] [--json]
 //     Explains every test with a flake manifest and groups those whose most likely explanation
 //     reads the same, ranked by tests affected times their failure rate. With a coverage map
@@ -116,6 +123,8 @@ Usage:
   npx niddy flake explain <test> [--setting <key>]       what tells its failing runs from its passing ones
          [--html <file>]                                 with a failing run beside a passing one
   npx niddy flake clusters                               flaky tests grouped by their most likely explanation
+  npx niddy flake verify <test> [--delay "GET /path"]    delay a response (default: the one the explanation names)
+         [--ms <n>] [--runs <n>]                         and see if it fails more often than a control
   npx niddy help                                         show this message
 
 Recording happens in your tests: import { test, expect } from 'niddy/playwright'.
@@ -689,11 +698,81 @@ async function audit() {
   console.log(`Added to ${shown(ledger)}${classified.length ? ` and ${shown(classificationsFile)}` : ''}.`);
 }
 
+/**
+ * The test `niddy flake <command>` names, found with Playwright's --list: its manifest (read, or
+ * new), a test-list file for it (its whole file with --whole-file), and Playwright's CLI.
+ */
+async function flakeTest(command, query) {
+  const repro = await import('../src/flake/repro.ts');
+  const { listProject } = await import('../src/doctor.ts');
+  const config = flag('playwright-config');
+  let listing;
+  try {
+    listing = listProject(process.cwd(), config);
+  } catch (e) {
+    console.error(`niddy flake ${command}: ${e.message}`);
+    process.exit(1);
+  }
+  const found = repro.findTests(listing.tests, query, flag('project'));
+  if (found.length !== 1) {
+    console.error(
+      found.length
+        ? `niddy flake ${command}: "${query}" names ${found.length} tests. Give its ID or full title, or --project:\n${found.map((t) => `  ${t.id}  [${t.project}] ${t.title}`).join('\n')}`
+        : `niddy flake ${command}: no test matches "${query}".`,
+    );
+    process.exit(1);
+  }
+  const test = found[0];
+  const project = listing.projects.find((p) => p.name === test.project);
+  const outDir = path.resolve(process.cwd(), project?.outDir ?? '.niddy');
+  const manifestFile = repro.manifestPath(outDir, test.id);
+  const file = path.relative(process.cwd(), test.file).split(path.sep).join('/');
+  const manifest = repro.readManifest(manifestFile) ?? {
+    schema: repro.MANIFEST_SCHEMA,
+    test: { id: test.id, file, titlePath: test.titlePath, project: test.project },
+    executions: [],
+  };
+  const { testList } = await import('../src/run.ts');
+  const listFile = path.join(outDir, 'flakes', `${test.id}.test-list.txt`);
+  fs.mkdirSync(path.dirname(listFile), { recursive: true });
+  // --whole-file runs the test's whole file, for a flake that depends on the tests before it.
+  const lines = rest.includes('--whole-file')
+    ? [`${test.project ? `[${test.project}] › ` : ''}${path.relative(listing.rootDir, test.file).split(path.sep).join('/')}`]
+    : testList({ tests: [{ file, titlePath: test.titlePath, project: test.project }], files: [] }, listing.rootDir, process.cwd());
+  fs.writeFileSync(listFile, `# Written by niddy flake ${command}.\n${lines.join('\n')}\n`);
+
+  let cli;
+  try {
+    cli = createRequire(path.join(process.cwd(), 'noop.js')).resolve('@playwright/test/cli');
+  } catch {
+    console.error(`niddy flake ${command}: @playwright/test isn't installed in ${process.cwd()}.`);
+    process.exit(1);
+  }
+  return { test, outDir, manifestFile, manifest, listFile, cli, config };
+}
+
+/** Runs the test list `n` times in one Playwright run named `run`, and counts the test's outcomes in its records. */
+async function flakeBatch(command, { cli, config, listFile, manifest, outDir }, run, n, env, workers) {
+  const repro = await import('../src/flake/repro.ts');
+  const result = spawnSync(
+    process.execPath,
+    [cli, 'test', ...(config ? ['--config', config] : []), '--test-list', listFile, '--repeat-each', String(n), '--retries', '0', ...(workers ? ['--workers', String(workers)] : []), '--reporter', 'dot', ...passThrough],
+    { encoding: 'utf8', env: { ...process.env, NIDDY_RUN: run, ...env }, maxBuffer: 64 * 1024 * 1024 },
+  );
+  const runDir = path.join(outDir, 'runs', run);
+  const records = fs.existsSync(runDir) ? fs.readdirSync(runDir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(runDir, f), 'utf8'))) : [];
+  const counts = repro.countOutcomes(records, manifest.test);
+  if (counts.passed + counts.failed === 0) {
+    console.error(`niddy flake ${command}: the batch left no records of the test in ${shown(runDir)}. Does it use niddy's fixture, and does the config's globalSetup include niddyGlobalSetup?\n${`${result.stdout}\n${result.stderr}`.trim().split('\n').slice(-20).join('\n')}`);
+    process.exit(1);
+  }
+  return counts;
+}
+
 /** `niddy flake repro <test>`. */
 async function flakeRepro() {
   const repro = await import('../src/flake/repro.ts');
   const { checkStress } = await import('../src/stress.ts');
-  const { listProject } = await import('../src/doctor.ts');
   const query = rest[1];
   if (!query || query.startsWith('--')) {
     console.error('niddy flake repro: name the test to rerun: its ID, its title, or part of its title.');
@@ -721,49 +800,7 @@ async function flakeRepro() {
   const max = number('max', 100);
   const batch = number('batch', 10);
 
-  const config = flag('playwright-config');
-  let listing;
-  try {
-    listing = listProject(process.cwd(), config);
-  } catch (e) {
-    console.error(`niddy flake repro: ${e.message}`);
-    process.exit(1);
-  }
-  const found = repro.findTests(listing.tests, query, flag('project'));
-  if (found.length !== 1) {
-    console.error(
-      found.length
-        ? `niddy flake repro: "${query}" names ${found.length} tests. Give its ID or full title, or --project:\n${found.map((t) => `  ${t.id}  [${t.project}] ${t.title}`).join('\n')}`
-        : `niddy flake repro: no test matches "${query}".`,
-    );
-    process.exit(1);
-  }
-  const test = found[0];
-  const project = listing.projects.find((p) => p.name === test.project);
-  const outDir = path.resolve(process.cwd(), project?.outDir ?? '.niddy');
-  const manifestFile = repro.manifestPath(outDir, test.id);
-  const file = path.relative(process.cwd(), test.file).split(path.sep).join('/');
-  const manifest = repro.readManifest(manifestFile) ?? {
-    schema: repro.MANIFEST_SCHEMA,
-    test: { id: test.id, file, titlePath: test.titlePath, project: test.project },
-    executions: [],
-  };
-  const { testList } = await import('../src/run.ts');
-  const listFile = path.join(outDir, 'flakes', `${test.id}.test-list.txt`);
-  fs.mkdirSync(path.dirname(listFile), { recursive: true });
-  // --whole-file runs the test's whole file, for a flake that depends on the tests before it.
-  const lines = rest.includes('--whole-file')
-    ? [`${test.project ? `[${test.project}] › ` : ''}${path.relative(listing.rootDir, test.file).split(path.sep).join('/')}`]
-    : testList({ tests: [{ file, titlePath: test.titlePath, project: test.project }], files: [] }, listing.rootDir, process.cwd());
-  fs.writeFileSync(listFile, `# Written by niddy flake repro.\n${lines.join('\n')}\n`);
-
-  let cli;
-  try {
-    cli = createRequire(path.join(process.cwd(), 'noop.js')).resolve('@playwright/test/cli');
-  } catch {
-    console.error(`niddy flake repro: @playwright/test isn't installed in ${process.cwd()}.`);
-    process.exit(1);
-  }
+  const { test, outDir, manifestFile, manifest, listFile, cli, config } = await flakeTest('repro', query);
   const scope = rest.includes('--whole-file') ? 'file' : undefined;
   const key = repro.settingKey(stress, scope);
   const json = rest.includes('--json');
@@ -774,18 +811,7 @@ async function flakeRepro() {
   for (let n = repro.nextBatch(sofar, { min, max, batch }); n > 0; n = repro.nextBatch(sofar, { min, max, batch })) {
     const run = repro.batchRunName(test.id, stress, Date.now(), scope);
     const startedAt = Date.now();
-    const result = spawnSync(
-      process.execPath,
-      [cli, 'test', ...(config ? ['--config', config] : []), '--test-list', listFile, '--repeat-each', String(n), '--retries', '0', ...(stress?.workers ? ['--workers', String(stress.workers)] : []), '--reporter', 'dot', ...passThrough],
-      { encoding: 'utf8', env: { ...process.env, NIDDY_RUN: run, NIDDY_EVENTS: '1', NIDDY_STRESS: JSON.stringify(stress ?? {}) }, maxBuffer: 64 * 1024 * 1024 },
-    );
-    const runDir = path.join(outDir, 'runs', run);
-    const records = fs.existsSync(runDir) ? fs.readdirSync(runDir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(runDir, f), 'utf8'))) : [];
-    const counts = repro.countOutcomes(records, manifest.test);
-    if (counts.passed + counts.failed === 0) {
-      console.error(`niddy flake repro: the batch left no records of the test in ${shown(runDir)}. Does it use niddy's fixture, and does the config's globalSetup include niddyGlobalSetup?\n${`${result.stdout}\n${result.stderr}`.trim().split('\n').slice(-20).join('\n')}`);
-      process.exit(1);
-    }
+    const counts = await flakeBatch('repro', { cli, config, listFile, manifest, outDir }, run, n, { NIDDY_EVENTS: '1', NIDDY_STRESS: JSON.stringify(stress ?? {}) }, stress?.workers);
     manifest.executions.push({ run, stress, ...(scope ? { scope } : {}), startedAt, ...counts });
     repro.writeManifest(manifestFile, manifest);
     sofar = repro.totals(manifest.executions, stress, scope);
@@ -801,6 +827,81 @@ async function flakeRepro() {
   } else {
     console.log(`Under ${key === 'none' ? 'no stress' : key}: ${sofar.passed} passed and ${sofar.failed} failed in ${sofar.attempts} attempts, short of ${min} on each side. Run it again to add batches, or raise --max.`);
   }
+}
+
+/** `niddy flake verify <test>`: an intervention batch against a control batch. */
+async function flakeVerify() {
+  const repro = await import('../src/flake/repro.ts');
+  const v = await import('../src/flake/verify.ts');
+  const { checkIntervention } = await import('../src/intervene.ts');
+  const query = rest[1];
+  if (!query || query.startsWith('--')) {
+    console.error('niddy flake verify: name the test: its ID, its title, or part of its title.');
+    process.exit(1);
+  }
+  const runs = Number(flag('runs', v.DEFAULT_RUNS));
+  const ms = Number(flag('ms', v.DEFAULT_DELAY_MS));
+  if (!(runs >= 2) || !(ms > 0)) {
+    console.error('niddy flake verify: --runs must be at least 2 and --ms above 0.');
+    process.exit(1);
+  }
+  const target = await flakeTest('verify', query);
+  // The intervention: --delay, or the one the test's most likely explanation suggests.
+  let intervention;
+  let because;
+  try {
+    if (flag('delay')) {
+      const parsed = v.parseTarget(flag('delay'));
+      intervention = { ...checkIntervention({ delay: { ...parsed, ms } }), target: flag('delay') };
+      because = 'as asked';
+    } else {
+      const { explain } = await import('../src/flake/explain.ts');
+      const manifest = repro.readManifest(target.manifestFile);
+      if (!manifest?.executions.length) throw new Error(`no repro runs to explain. Collect them (npx niddy flake repro "${query}"), or name what to delay with --delay "GET /api/session".`);
+      const top = explain(target.outDir, manifest).hypotheses[0];
+      if (!top) throw new Error('Explain has no hypothesis to verify. Name what to delay with --delay "GET /api/session".');
+      intervention = v.suggestIntervention(top.lead, ms);
+      if (!intervention) throw new Error(`niddy can't intervene on "${top.lead.text}" by itself. Name what to delay with --delay "GET /api/session".`);
+      because = `to test the most likely explanation: ${top.lead.text}`;
+    }
+  } catch (e) {
+    console.error(`niddy flake verify: ${e.message}`);
+    process.exit(1);
+  }
+  const json = rest.includes('--json');
+  const say = (line) => !json && console.log(line);
+  const t = target.test;
+  say(`niddy flake verify: [${t.project}] ${t.title}`);
+  say(`Intervention: delay ${intervention.target} by ${intervention.delay.ms} ms, ${because}.`);
+  const id = t.id.replace(/[^a-z0-9]/gi, '').slice(0, 12);
+  const name = (kind) => `verify-${id}-${kind}-${Date.now().toString(36)}`;
+  const { target: _shown, ...applied } = intervention;
+  // Control and intervention alternate in small batches, so drift over time (a warming server, a
+  // busy machine) falls on both. The control is a sham: the same route, with no delay.
+  const batch = Math.max(1, Number(flag('batch', 5)));
+  const sham = { delay: { ...applied.delay, ms: 0 } };
+  const control = { passed: 0, failed: 0 };
+  const intervened = { passed: 0, failed: 0 };
+  const add = (to, counts) => ((to.passed += counts.passed), (to.failed += counts.failed));
+  for (let done = 0; done < runs; done += batch) {
+    const n = Math.min(batch, runs - done);
+    add(control, await flakeBatch('verify', target, name('control'), n, { NIDDY_INTERVENE: JSON.stringify(sham) }));
+    add(intervened, await flakeBatch('verify', target, name('delay'), n, { NIDDY_INTERVENE: JSON.stringify(applied) }));
+    say(`  ${done + n} of ${runs} each: ${intervened.failed} failed with the delay, ${control.failed} without`);
+  }
+  const result = v.verdict(control, intervened);
+  if (json) {
+    console.log(JSON.stringify({ test: target.manifest.test, intervention: applied, target: intervention.target, ...result }, null, 2));
+    return;
+  }
+  const share = (b) => `${b.failed} of ${b.failed + b.passed}`;
+  console.log(`\nFailed in ${share(intervened)} runs with the delay, ${share(control)} without (p = ${result.p.toPrecision(2)}).`);
+  console.log(
+    result.supported
+      ? 'Supported: delaying it made the test fail more often. That fits the explanation; it doesn\'t prove it, as the delay could break the test another way.'
+      : `Not supported: the delay didn't make it fail clearly more often (it needs p under ${v.VERIFY_ALPHA} and at least ${Math.round(v.MIN_INCREASE * 100)} points more). The explanation may still hold through something the delay doesn't reach.`,
+  );
+  if (!result.supported && result.nearCeiling) console.log(`The control already failed in ${share(control)} runs, which leaves little room to fail more. More --runs may tell.`);
 }
 
 /** `niddy flake explain <test>`. */
@@ -942,8 +1043,9 @@ switch (command) {
     if (rest[0] === 'repro') await flakeRepro();
     else if (rest[0] === 'explain') await flakeExplain();
     else if (rest[0] === 'clusters') await flakeClusters();
+    else if (rest[0] === 'verify') await flakeVerify();
     else {
-      console.error('niddy flake: the subcommands are repro, explain and clusters: npx niddy flake repro <test>, then npx niddy flake explain <test>, and npx niddy flake clusters across tests.');
+      console.error('niddy flake: the subcommands are repro, explain, clusters and verify: npx niddy flake repro <test>, then npx niddy flake explain <test>, npx niddy flake verify <test> to test the explanation, and npx niddy flake clusters across tests.');
       process.exit(1);
     }
     break;
