@@ -899,54 +899,6 @@ h1 .quiet {
   color: var(--graphite);
 }
 
-/* ---------- Jobs ---------- */
-
-.job-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border: 1px solid var(--rule-ink);
-}
-
-.job {
-  display: grid;
-  align-content: start;
-  gap: 12px;
-  padding: 28px;
-  background: var(--ink-raised);
-}
-
-.job + .job {
-  border-left: 1px solid var(--rule-ink);
-}
-
-.job h3 {
-  font-size: 26px;
-  font-weight: 500;
-  letter-spacing: -0.03em;
-}
-
-.job p:not(.job-status) {
-  color: var(--on-ink-muted);
-  font-size: 15px;
-}
-
-.job-status {
-  justify-self: start;
-  margin-bottom: 18px;
-  padding: 4px 8px;
-  border: 1px solid var(--rule-ink);
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--on-ink-muted);
-}
-
-.job-status-now {
-  border-color: var(--yarn);
-  color: var(--yarn);
-}
-
 /* ---------- Pipeline ---------- */
 
 .pipeline {
@@ -1356,6 +1308,32 @@ h1 .quiet {
   border-color: var(--rule-ink);
 }
 
+.docs-select {
+  display: grid;
+  gap: 18px;
+}
+
+.docs-select > p {
+  max-width: 68ch;
+  color: var(--graphite);
+}
+
+.docs-select > p code {
+  padding: 1px 5px;
+  border: 1px solid var(--rule);
+  background: var(--paper-raised);
+}
+
+.docs-select > p a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.docs-select .code {
+  max-width: 68ch;
+}
+
 .docs-limits {
   display: grid;
   gap: 18px;
@@ -1594,14 +1572,8 @@ h1 .quiet {
     border-top: 1px solid var(--rule);
   }
 
-  .job-grid,
   .pipeline {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .job + .job {
-    border-left: 0;
-    border-top: 1px solid var(--rule-ink);
   }
 
   .pipeline li {
@@ -1645,11 +1617,6 @@ h1 .quiet {
   .ticker {
     justify-content: flex-start;
     text-align: left;
-  }
-
-  /* The status line keeps its first two parts on a phone, on one line. */
-  .ticker-more {
-    display: none;
   }
 
   .stat-row {

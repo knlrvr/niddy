@@ -1,6 +1,6 @@
 import { test, expect } from 'niddy/playwright';
 
-for (const path of ['/', '/docs.html']) {
+for (const path of ['/', '/docs.html', '/status.html']) {
   test(`${path} footer links to the repository, the maintainer and the license`, async ({ page }) => {
     await page.goto(path);
     const footer = page.getByRole('contentinfo');

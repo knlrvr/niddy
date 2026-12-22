@@ -1,3 +1,3 @@
-// One place for links that will change once the repo is public.
+// One place for links and commands the pages share.
 export const REPO_URL = 'https://github.com/knlrvr/niddy';
-export const CLONE_COMMAND = `git clone ${REPO_URL}.git`;
+export const INSTALL_COMMAND = 'npm install -D niddy';

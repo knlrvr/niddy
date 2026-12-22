@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>niddy: where it stands</title>
+    <meta name="description" content="What niddy does today, what comes next, and what comes later." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="wordmark" href="/" aria-label="niddy home">
+          <svg class="wordmark-glyph" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 4v16M19 4v16" />
+            <path d="M5 7l14 4M5 11l14 4M5 15l14 4" />
+          </svg>
+          <span>niddy</span>
+        </a>
+        <button class="menu-button" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+        <nav id="site-nav" class="site-nav" aria-label="Main">
+          <a href="/#how">How it works</a>
+          <a href="/#audit">The audit</a>
+          <a href="/status.html" aria-current="page">Roadmap</a>
+          <a href="/docs.html">Docs</a>
+          <a data-repo-link href="#" rel="noopener">GitHub</a>
+        </nav>
+        <a class="button button-outline header-cta" href="/">Back to the overview</a>
+      </div>
+      <p class="ticker"><span class="dot" aria-hidden="true"></span><span>Prototype</span></p>
+    </header>
+
+    <main id="main" class="frame docs">
+      <section class="band docs-head" data-index="01" aria-labelledby="status-title">
+          <p class="label"><span class="dot" aria-hidden="true"></span>Roadmap</p>
+          <h1 id="status-title">Where it stands</h1>
+          <p class="lede">niddy 0.1 is a prototype on npm. Here's what works today, what's next, and what comes later.</p>
+      </section>
+
+      <section class="band status" data-index="02" aria-label="Roadmap">
+        <ul class="status-list">
+          <li class="is-done"><p><strong>Per-test coverage</strong>: which of your source files each test ran in Chromium, across navigations, popups, iframes and workers. <code>npx niddy doctor</code> checks the setup.</p></li>
+          <li class="is-done"><p><strong>A map per commit</strong>: <code>npx niddy record</code> saves a run on main, with the build it was made against.</p></li>
+          <li class="is-done"><p><strong>Test selection</strong>: <code>npx niddy select</code> picks the tests a change can affect, with what they depend on, and runs everything when it can't be sure, saying why.</p></li>
+          <li class="is-done"><p><strong>Shadow mode</strong>: niddy shows its pick but runs the whole suite, until you switch it to selective mode.</p></li>
+          <li class="is-done"><p><strong>The audit</strong>: full runs are checked against what niddy would have skipped. Every miss is counted, labelled likely flaky, likely regression or unclear, and shown with a 95% upper bound on the miss rate.</p></li>
+          <li class="is-done"><p><strong>Reports</strong>: Markdown or a self-contained HTML page with the pick, the reasons, the time saved and the audit.</p></li>
+          <li class="is-done"><p><strong>A GitHub Action</strong>: records maps on main, picks and reports on pull requests, and keeps the audit on a branch of your repository.</p></li>
+          <li class="is-done"><p><strong>On npm</strong>: <code>npm install -D niddy</code>.</p></li>
+          <li class="is-next"><p><strong>Measured on real repositories</strong>: merged pull requests from open-source apps replayed, to measure how much test time niddy skips.</p></li>
+          <li class="is-later"><p><strong>Explain</strong>: the likely cause of a flaky test, from its passing and failing runs.</p></li>
+          <li class="is-later"><p><strong>Connect</strong>: tests, code and failure history together on the pull request.</p></li>
+        </ul>
+      </section>
+    </main>
+
+
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <div class="footer-brand">
+          <a class="wordmark footer-wordmark" href="/" aria-label="niddy home">
+            <svg class="wordmark-glyph" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 4v16M19 4v16" />
+              <path d="M5 7l14 4M5 11l14 4M5 15l14 4" />
+            </svg>
+            <span>niddy</span>
+          </a>
+          <p>Evidence-based test selection for Playwright. Free and open source, with no hosted service.</p>
+        </div>
+
+        <nav class="footer-links" aria-labelledby="footer-project">
+          <p class="footer-label" id="footer-project">Project</p>
+          <ul>
+            <li><a href="/">Overview</a></li>
+            <li><a href="/#how">How it works</a></li>
+            <li><a href="/#audit">The audit</a></li>
+            <li><a href="/status.html">Roadmap</a></li>
+            <li><a href="/docs.html">Quickstart</a></li>
+          </ul>
+        </nav>
+
+        <nav class="footer-links" aria-labelledby="footer-source">
+          <p class="footer-label" id="footer-source">Source</p>
+          <ul>
+            <li><a data-repo-link href="https://github.com/knlrvr/niddy">Repo</a></li>
+            <li><a href="https://github.com/knlrvr/niddy/issues">Issues</a></li>
+            <li><a href="https://github.com/knlrvr/niddy/blob/main/LICENSE">MIT license</a></li>
+          </ul>
+        </nav>
+
+        <div class="knit-wordmark" data-knit-wordmark aria-hidden="true"></div>
+
+        <div class="footer-base">
+          <p>&copy; 2026 Kane Lariviere. Built and maintained by <a href="https://github.com/knlrvr">@knlrvr</a>.</p>
+          <p>Prototype. <code>npm install -D niddy</code></p>
+        </div>
+      </div>
+    </footer>
+    <script type="module" src="/src/status.ts"></script>
+  </body>
+</html>
