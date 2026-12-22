@@ -9,6 +9,7 @@
     "start": "next start --port 4180",
     "test": "next build && playwright test && node scripts/check.mjs && node scripts/check-select.mjs && node scripts/swatch-data.mjs --check",
     "swatch": "node scripts/swatch-data.mjs",
+    "faults": "node scripts/faults.mjs",
     "overhead": "node scripts/overhead.mjs"
   },
   "dependencies": {
