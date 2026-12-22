@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lineHash } from '../src/audit.ts';
+import { appendToLedger, lineHash } from '../src/audit.ts';
 import { sampledForAudit } from '../src/sampling.ts';
 import { readMap } from '../src/coverage-map.ts';
 
@@ -168,6 +168,9 @@ test('niddy select lists the tests a change touched, with reasons, and runs ever
     assert.equal(text.status, 0, text.stderr);
     assert.match(text.stdout, new RegExp(`against HEAD, map of ${head.slice(0, 12)} \\(the merge base\\)`));
     assert.match(text.stdout, /1 of 2 tests selected\./);
+    // Shadow mode, the default, runs everything; the map's durations say what selection would avoid.
+    assert.match(text.stdout, /Selective mode would avoid 10 ms of 20 ms of test time\.\nWall-clock time isn't estimated until the ledger has 10 timed full runs; it has 0\./);
+    assert.match(select('--base', 'HEAD', '--mode', 'selective').stdout, /Test time avoided: 10 ms of 20 ms of test time\./);
     assert.match(text.stdout, /tests\/cart\.spec\.ts\n {2}adds a reel\n {6}touched src\/price\.ts \(modified\)/);
 
     const json = JSON.parse(select('--base', 'HEAD', '--json').stdout);
@@ -338,6 +341,7 @@ test('niddy audit adds a line per audit to the ledger and never changes one alre
     assert.match(first.stdout, /2 tests, 1 failed, 0 flaky\. Against HEAD, niddy would have run 1 test\(s\) and 0 whole file\(s\)\./);
     assert.match(first.stdout, /1 raw miss\(es\), failures in tests niddy would have skipped:\n {2}tests\/cart\.spec\.ts › shows the total: failed\. Unclear: main has only 0 earlier main runs of this test, fewer than 5\./);
     assert.match(first.stdout, /Ledger: 1 raw miss across 1 audit \(0 likely flaky, 0 likely regression, 1 unclear\)\./);
+    assert.match(first.stdout, /The tests niddy would have skipped took 10 ms of 20 ms of test time\./);
     assert.match(first.stdout, /Added to \.niddy\/audit\/ledger\.jsonl and \.niddy\/audit\/classifications\.jsonl/);
     const classifications = path.join(repo, '.niddy', 'audit', 'classifications.jsonl');
     const written = fs.readFileSync(ledger, 'utf8');
@@ -367,6 +371,8 @@ test('niddy audit adds a line per audit to the ledger and never changes one alre
     );
     assert.deepEqual(entries[0].suite, { tests: 2, passed: 1, failed: 1, flaky: 0, skipped: 0 });
     assert.deepEqual(entries[0].results, { 't-flaky': 'passed', 't-steady': 'failed' });
+    // These records are from before start times were kept, so wall-clock time is unknown.
+    assert.deepEqual(entries[0].time, { testMs: 20, wallMs: null, avoidedMs: 10 });
     // The labels are in their own file, each naming its ledger line; the ledger's misses are untouched.
     const labels = fs.readFileSync(classifications, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     const ledgerLines = text.trim().split('\n');
@@ -404,6 +410,18 @@ test('niddy audit adds a line per audit to the ledger and never changes one alre
     assert.match(fallback.stdout, /niddy would have run the whole suite \(dependencies\)\./);
     assert.match(fallback.stdout, /Miss rate: 2 of 3 audits where niddy would have skipped tests had a raw miss; 95% upper bound 98\.3%\./);
     assert.match(fallback.stdout, /Fallback: the whole suite in 1 of 4 audits \(25\.0%\): dependencies 1\./);
+
+    // Ten timed full runs in the ledger, with wall-clock a quarter of test time: select estimates it.
+    const timed = JSON.parse(fs.readFileSync(ledger, 'utf8').trim().split('\n').at(-1)!);
+    for (let i = 0; i < 10; i++) {
+      const { prev: _, ...line } = timed;
+      appendToLedger(ledger, { ...line, time: { testMs: 4000, wallMs: 1000, avoidedMs: 0 } });
+    }
+    fs.writeFileSync(path.join(repo, 'package.json'), '{ "type": "module" }');
+    spawnSync('git', ['checkout', '-q', '--', 'package.json'], { cwd: repo });
+    fs.writeFileSync(path.join(repo, 'src', 'cart.ts'), 'cart');
+    const estimated = spawnSync(process.execPath, [cli, 'select', '--base', 'HEAD', '--mode', 'selective'], { cwd: repo, encoding: 'utf8', env: quietEnv });
+    assert.match(estimated.stdout, /Test time avoided: 10 ms of 20 ms of test time\.\nThat's about 3 ms of wall-clock time, from the median ratio of wall-clock to test time \(0\.25\) in 10 full runs\./);
 
     // In selective mode, a pull request that wasn't sampled ran only its selection: nothing to audit.
     const before = fs.readFileSync(ledger, 'utf8');

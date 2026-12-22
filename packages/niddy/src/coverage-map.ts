@@ -22,7 +22,8 @@ export type RunRecord = {
   schema: number;
   /** `tags` from record schema 5. */
   test: { id?: string; file: string; titlePath: string[]; project: string; tags?: string[] };
-  attempt: { retry: number; status: string; durationMs: number };
+  /** `startedAt` from record schema 6. */
+  attempt: { retry: number; status: string; durationMs: number; startedAt?: number };
   incomplete: boolean;
   touched: string[];
   /** From record schema 3. */

@@ -317,6 +317,9 @@ async function runSelection(selection, found, plan) {
   return playwright([]);
 }
 
+/** The audit ledger: --ledger, or <dir>/audit/ledger.jsonl. */
+const ledgerPath = () => path.resolve(flag('ledger', path.join(flag('dir', '.niddy'), 'audit', 'ledger.jsonl')));
+
 /**
  * The run plan (src/sampling.ts): the mode from --mode or the config, and the pull request from
  * --pr, NIDDY_PR_NUMBER or GitHub's event.
@@ -442,6 +445,19 @@ async function select() {
   const { base, found, changes, selection, config } = await makeSelection('select');
   const plan = await planFor('select', config);
   const { formatSelection } = await import('../src/select.ts');
+  const { timeAvoidedFromMap, timeSavedLines, wallClockRatio } = await import('../src/time-saved.ts');
+  const { LedgerError, readLedger } = await import('../src/audit.ts');
+  // Test time from the map's durations; wall-clock from the ledger's timed full runs, if it's sound.
+  let wall = { runs: 0, ratio: null };
+  let ledgerNote = null;
+  try {
+    wall = wallClockRatio(readLedger(ledgerPath()).entries);
+  } catch (e) {
+    if (!(e instanceof LedgerError)) throw e;
+    ledgerNote = `niddy select: can't use the audit ledger for a wall-clock estimate: ${e.message}`;
+  }
+  const time = found.found ? timeAvoidedFromMap(found.map, selection) : null;
+  const shadow = plan.runs === 'everything' && !selection.runAll.length;
 
   const where = found.found
     ? `map of ${found.mapCommit.slice(0, 12)}${found.commitsBack ? `, ${found.commitsBack} commit(s) before the merge base ${found.mergeBase.slice(0, 12)}` : ' (the merge base)'}`
@@ -449,11 +465,14 @@ async function select() {
   if (rest.includes('--json')) {
     const map = found.found ? { commit: found.mapCommit, commitsBack: found.commitsBack, file: shown(found.file) } : null;
     const configFile = config.file ? shown(config.file) : null;
-    console.log(JSON.stringify({ base, mergeBase: found.mergeBase, map, config: configFile, plan, changes, ...selection }, null, 2));
+    const timeJson = time && { ...time, wallClock: { ...wall, savedMs: wall.ratio === null ? null : time.avoidedMs * wall.ratio } };
+    console.log(JSON.stringify({ base, mergeBase: found.mergeBase, map, config: configFile, plan, time: timeJson, changes, ...selection }, null, 2));
   } else {
     console.log(formatSelection(selection, changes, `against ${base}, ${where}`));
     console.log(`${plan.reason}.`);
+    if (time) for (const line of timeSavedLines(shadow ? 'Selective mode would avoid' : 'Test time avoided:', time.avoidedMs, time.totalMs, wall)) console.log(line);
   }
+  if (ledgerNote) console.error(ledgerNote);
   if (rest.includes('--run')) process.exitCode = await runSelection(selection, found, plan);
 }
 
@@ -462,7 +481,8 @@ async function select() {
  * and every failure in a test the selection would have skipped, appended to the ledger.
  */
 async function audit() {
-  const { appendToLedger, auditedTests, LEDGER_SCHEMA, LedgerError, lineHash, rawMisses, readLedger, results, suiteResult } = await import('../src/audit.ts');
+  const { appendToLedger, auditedTests, LEDGER_SCHEMA, LedgerError, lineHash, rawMisses, readLedger, results, runTime, suiteResult } = await import('../src/audit.ts');
+  const { timeSavedLines, wallClockRatio } = await import('../src/time-saved.ts');
   const { CLASSIFICATION_SCHEMA, classifyMiss, missCounts } = await import('../src/classify.ts');
   const { auditStats, percent } = await import('../src/confidence.ts');
   const { run, records } = loadRun();
@@ -496,10 +516,11 @@ async function audit() {
       total: selection.total,
     },
     suite: suiteResult(tests),
+    time: runTime(records, selection),
     results: results(tests),
     misses,
   };
-  const ledger = path.resolve(flag('ledger', path.join(flag('dir', '.niddy'), 'audit', 'ledger.jsonl')));
+  const ledger = ledgerPath();
   const classificationsFile = path.resolve(flag('classifications', path.join(path.dirname(ledger), 'classifications.jsonl')));
   // Both files are checked before either is written, so a refusal writes nothing.
   let before;
@@ -555,6 +576,7 @@ async function audit() {
       ? `Miss rate: ${stats.withMisses} of ${stats.selective} audit${stats.selective === 1 ? '' : 's'} where niddy would have skipped tests had a raw miss; 95% upper bound ${percent(stats.upperBound)}.`
       : 'Miss rate: no audit yet where niddy would have skipped tests, so nothing is known.',
   );
+  for (const l of timeSavedLines('The tests niddy would have skipped took', entry.time.avoidedMs, entry.time.testMs, wallClockRatio([...before.entries, entry]))) console.log(l);
   const rules = Object.entries(stats.fallbackRules).map(([rule, n]) => `${rule} ${n}`).join(', ');
   console.log(`Fallback: the whole suite in ${stats.fallback} of ${stats.audits} audit${stats.audits === 1 ? '' : 's'} (${percent(stats.fallback / stats.audits)})${rules ? `: ${rules}` : ''}.`);
   console.log(`Added to ${shown(ledger)}${classified.length ? ` and ${shown(classificationsFile)}` : ''}.`);

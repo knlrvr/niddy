@@ -40,12 +40,13 @@ describe('describeTest', () => {
 
 describe('describeAttempt', () => {
   test('records retry, status, duration, worker, slot and the earlier tests in the worker', () => {
-    const attempt = describeAttempt(info({ retry: 1, status: 'failed', workerIndex: 4 }), ['t-1', 't-2']);
+    const attempt = describeAttempt(info({ retry: 1, status: 'failed', workerIndex: 4 }), ['t-1', 't-2'], 1_700_000_000_000);
     assert.deepEqual(attempt, {
       retry: 1,
       repeatEachIndex: 0,
       status: 'failed',
       durationMs: 1234,
+      startedAt: 1_700_000_000_000,
       worker: 4,
       parallelIndex: 1,
       shard: null,
@@ -54,13 +55,13 @@ describe('describeAttempt', () => {
   });
 
   test("takes the shard from Playwright's config, counting from 1 as --shard does", () => {
-    const attempt = describeAttempt(info({ config: { shard: { current: 2, total: 3 } } }), []);
+    const attempt = describeAttempt(info({ config: { shard: { current: 2, total: 3 } } }), [], 0);
     assert.deepEqual(attempt.shard, { index: 2, total: 3 });
   });
 
   test('copies the earlier-tests list, so later tests in the worker cannot change a written attempt', () => {
     const history = ['t-1'];
-    const attempt = describeAttempt(info(), history);
+    const attempt = describeAttempt(info(), history, 0);
     history.push('t-2');
     assert.deepEqual(attempt.earlierTestsInWorker, ['t-1']);
   });
@@ -69,7 +70,7 @@ describe('describeAttempt', () => {
 describe('recordFileName', () => {
   const name = (overrides: Record<string, unknown> = {}) => {
     const i = info(overrides);
-    return recordFileName(describeTest(i, root), describeAttempt(i, []));
+    return recordFileName(describeTest(i, root), describeAttempt(i, [], 0));
   };
 
   test('is readable and ends with the test ID and retry number', () => {
