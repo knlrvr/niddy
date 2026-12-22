@@ -102,3 +102,43 @@ test('niddy record names the map after the current commit, and notes uncommitted
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test('niddy select lists the tests a change touched, with reasons, and runs everything without a map', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-select-'));
+  try {
+    const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo, encoding: 'utf8' });
+    git('init', '-q');
+    fs.writeFileSync(path.join(repo, '.gitignore'), '.niddy/\n');
+    fs.mkdirSync(path.join(repo, 'src'));
+    fs.writeFileSync(path.join(repo, 'src', 'cart.ts'), 'cart');
+    fs.writeFileSync(path.join(repo, 'src', 'price.ts'), 'price');
+    git('add', '.');
+    git('commit', '-qm', 'first');
+    const head = git('rev-parse', 'HEAD').stdout.trim();
+    const select = (...args: string[]) => spawnSync(process.execPath, [cli, 'select', ...args], { cwd: repo, encoding: 'utf8' });
+
+    const usage = select();
+    assert.equal(usage.status, 1);
+    assert.match(usage.stderr, /Pass --base <branch>/);
+
+    fs.writeFileSync(path.join(repo, 'src', 'price.ts'), 'price 2');
+    const noMap = select('--base', 'HEAD');
+    assert.equal(noMap.status, 0, noMap.stderr);
+    assert.match(noMap.stdout, /Run every test:\n {2}- No readable map in \.niddy\/maps/);
+
+    fs.cpSync(path.join(dir, 'runs'), path.join(repo, '.niddy', 'runs'), { recursive: true });
+    assert.equal(spawnSync(process.execPath, [cli, 'record'], { cwd: repo, encoding: 'utf8' }).status, 0);
+    const text = select('--base', 'HEAD');
+    assert.equal(text.status, 0, text.stderr);
+    assert.match(text.stdout, new RegExp(`against HEAD, map of ${head.slice(0, 12)} \\(the merge base\\)`));
+    assert.match(text.stdout, /1 of 2 tests selected\./);
+    assert.match(text.stdout, /tests\/cart\.spec\.ts\n {2}adds a reel\n {6}touched src\/price\.ts \(modified\)/);
+
+    const json = JSON.parse(select('--base', 'HEAD', '--json').stdout);
+    assert.deepEqual(json.tests.map((t: { id: string }) => t.id), ['t-flaky']);
+    assert.deepEqual(json.changes.map((c: { path: string }) => c.path), ['src/price.ts']);
+    assert.equal(json.map.commit, head);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

@@ -1,0 +1,75 @@
+// Checks `niddy select` on the storefront: a pull request that changes the cart total
+// (src/lib/totals.ts) must select exactly the tests whose records touched that file, and every
+// test that tests/expected.json says by hand must touch it.
+//
+// Run after the suite. The pull request is made in a throwaway clone of this repo at HEAD, so the
+// working tree here is never touched: the run's map is saved there as HEAD's, the cart total is
+// edited, and `niddy select --base HEAD` runs from the clone's storefront.
+//
+//   node scripts/check-select.mjs
+
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const changed = 'src/lib/totals.ts';
+const top = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: root, encoding: 'utf8' }).trim();
+const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+const niddy = path.join(top, 'packages', 'niddy', 'bin', 'niddy.mjs');
+const project = path.relative(top, root);
+
+// What the run's own records say touched the file, read directly rather than through niddy.
+const runDir = path.join(root, '.niddy', 'runs', 'snapshot');
+const records = fs
+  .readdirSync(runDir)
+  .filter((f) => f.endsWith('.json'))
+  .map((f) => JSON.parse(fs.readFileSync(path.join(runDir, f), 'utf8')));
+const fromRecords = [...new Set(records.filter((r) => r.touched.includes(changed) || r.incomplete).map((r) => r.test.id))].sort();
+const titleOf = new Map(records.map((r) => [r.test.id, r.test.title]));
+const expected = JSON.parse(fs.readFileSync(path.join(root, 'tests', 'expected.json'), 'utf8'));
+const byHand = Object.entries(expected)
+  .filter(([, e]) => e.mustTouch?.includes(changed))
+  .map(([title]) => title);
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-shop-select-'));
+let selection;
+try {
+  const clone = path.join(tmp, 'repo');
+  execFileSync('git', ['clone', '-q', '--shared', '--no-checkout', top, clone]);
+  execFileSync('git', ['-C', clone, 'checkout', '-q', head]);
+  const app = path.join(clone, project);
+  execFileSync(process.execPath, [niddy, 'record', '--commit', head, '--out', path.join(app, '.niddy', 'maps', `${head}.json.gz`)], { cwd: root });
+
+  // The pull request: free shipping from $120 instead of $100.
+  const file = path.join(app, changed);
+  const before = fs.readFileSync(file, 'utf8');
+  if (!before.includes('subtotal >= 100')) throw new Error(`${changed} no longer has the line this check edits.`);
+  fs.writeFileSync(file, before.replace('subtotal >= 100', 'subtotal >= 120'));
+
+  selection = JSON.parse(execFileSync(process.execPath, [niddy, 'select', '--base', head, '--json'], { cwd: app, encoding: 'utf8' }));
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+const selected = selection.tests.map((t) => t.id).sort();
+const problems = [];
+if (selection.runAll.length) problems.push(`it ran everything: ${selection.runAll.join('; ')}`);
+if (selection.files.length) problems.push(`it ran whole files: ${selection.files.map((f) => f.file).join(', ')}`);
+if (JSON.stringify(selection.changes.map((c) => c.path)) !== JSON.stringify([changed])) problems.push(`it saw these changes: ${selection.changes.map((c) => c.path).join(', ')}`);
+const extra = selected.filter((id) => !fromRecords.includes(id));
+const missing = fromRecords.filter((id) => !selected.includes(id));
+if (extra.length) problems.push(`it selected tests the records don't link to ${changed}: ${extra.map((id) => titleOf.get(id)).join('; ')}`);
+if (missing.length) problems.push(`it missed tests the records link to ${changed}: ${missing.map((id) => titleOf.get(id)).join('; ')}`);
+const selectedTitles = new Set(selection.tests.map((t) => t.titlePath.at(-1)));
+const missedByHand = byHand.filter((title) => !selectedTitles.has(title));
+if (missedByHand.length) problems.push(`it missed tests that touch ${changed} by hand: ${missedByHand.join('; ')}`);
+
+if (problems.length || selected.length === 0) {
+  console.error(`niddy select on a change to ${changed} is wrong: ${problems.join('. ') || 'it selected nothing'}.`);
+  process.exit(1);
+}
+console.log(
+  `Changing the cart total (${changed}) selects ${selected.length} of ${selection.total} tests: exactly the ones the records link to it, including all ${byHand.length} listed by hand.`,
+);

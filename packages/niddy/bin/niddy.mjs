@@ -15,6 +15,11 @@
 //     the directory the tests ran in. --build-input and --build-env add files and environment
 //     variables the build reads; environment values are hashed, never stored.
 //
+//   npx niddy select --base <branch> [--dir <path>] [--json]
+//     Picks the tests a pull request can affect: finds the map at its merge base with <branch>
+//     (or the newest one before it), lists the files changed since, and looks each one up. Every
+//     selected test has its reasons. See src/select.ts.
+//
 //   npx niddy doctor [--config <file>] [--run <name>]
 //     Checks the project's niddy setup and the last run's records. See src/doctor.ts.
 
@@ -40,6 +45,7 @@ Usage:
   npx niddy map --map <file> [--json]                    the same, from a map that niddy record wrote
   npx niddy record [--run <name>] [--commit <sha>]       save the run as a map for this commit
          [--build-input <file>] [--build-env <name>]     more files and env vars the build reads
+  npx niddy select --base <branch> [--json]              list the tests this branch's changes can affect
   npx niddy doctor [--config <file>] [--run <name>]      check the setup and the last run's records
   npx niddy help                                         show this message
 
@@ -167,12 +173,51 @@ function record() {
   if (m.meta.dirty) console.log('The working tree has uncommitted changes, so this map may not match the commit.');
 }
 
+async function select() {
+  const base = flag('base');
+  if (!base) {
+    console.error('Pass --base <branch>: the branch the pull request merges into, such as main or origin/main.');
+    process.exit(1);
+  }
+  const { FindMapError, findMapForBase } = await import('../src/find-map.ts');
+  const { changedFiles } = await import('../src/changed-files.ts');
+  const { formatSelection, selectTests } = await import('../src/select.ts');
+
+  let found;
+  try {
+    found = findMapForBase(base, { dir: flag('dir', '.niddy') });
+  } catch (e) {
+    if (!(e instanceof FindMapError)) throw e;
+    console.error(`niddy select: ${e.message}`);
+    process.exit(1);
+  }
+  // Files changed between an older map and the merge base count as changed, then the branch's own.
+  const changes = [...(found.found ? found.changedSinceMap : []), ...changedFiles(found.mergeBase)];
+  const selection = found.found
+    ? selectTests(found.map, changes)
+    : { runAll: [`${found.reason} Record one on ${base} with niddy record.`], tests: [], files: [], total: 0 };
+  for (const note of found.skipped) console.error(`niddy select: skipped a map it couldn't read: ${note}`);
+
+  const where = found.found
+    ? `map of ${found.mapCommit.slice(0, 12)}${found.commitsBack ? `, ${found.commitsBack} commit(s) before the merge base ${found.mergeBase.slice(0, 12)}` : ' (the merge base)'}`
+    : `merge base ${found.mergeBase.slice(0, 12)}, no map`;
+  if (rest.includes('--json')) {
+    const map = found.found ? { commit: found.mapCommit, commitsBack: found.commitsBack, file: shown(found.file) } : null;
+    console.log(JSON.stringify({ base, mergeBase: found.mergeBase, map, changes, ...selection }, null, 2));
+  } else {
+    console.log(formatSelection(selection, changes, `against ${base}, ${where}`));
+  }
+}
+
 switch (command) {
   case 'map':
     map();
     break;
   case 'record':
     record();
+    break;
+  case 'select':
+    await select();
     break;
   case 'doctor': {
     const { runDoctor } = await import('../src/doctor.ts');

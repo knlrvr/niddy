@@ -21,10 +21,12 @@ A Next.js storefront for a made-up tackle shop: App Router, production builds wi
 ```sh
 npm install                       # from the repo root
 npx playwright install chromium   # or set CHROME_PATH to an installed Chrome
-npm test -w apps/shop             # build, run the suite, check every recording
+npm test -w apps/shop             # build, run the suite, check every recording and a selection
 ```
 
 `scripts/check.mjs` fails unless every attempt in Playwright's report has a complete recording with at least one source file, and every test in `tests/expected.json` ran exactly the files listed there. The expected answers cover browser code only: server components and `src/lib/catalog.ts` never reach the browser.
+
+`scripts/check-select.mjs` then makes a pull request in a throwaway clone at HEAD: it saves the run's map as HEAD's, changes the free-shipping threshold in `src/lib/totals.ts`, and runs `niddy select --base HEAD`. It fails unless the selection is exactly the tests whose records touched that file, including every test `tests/expected.json` says must touch it.
 
 ## Overhead
 

@@ -9,7 +9,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { changedFiles, mapPaths } from './changed-files.ts';
+import { changedFiles, type ChangedFile } from './changed-files.ts';
 import { readMap, type CoverageMap } from './coverage-map.ts';
 
 export type FoundMap = {
@@ -25,11 +25,10 @@ export type FoundMap = {
    */
   commitsBack: number;
   /**
-   * Files changed between the map's commit and the merge base, relative to the project directory
-   * as in the map, old and new paths of a rename both listed. Empty when the map is the merge
-   * base's own.
+   * Files changed between the map's commit and the merge base, with paths relative to the project
+   * directory as in the map. Empty when the map is the merge base's own.
    */
-  changedSinceMap: string[];
+  changedSinceMap: ChangedFile[];
   /** Newer maps that were found but couldn't be read, and why. */
   skipped: string[];
 };
@@ -100,8 +99,7 @@ export function findMapForBase(base: string, options: FindMapOptions = {}): Foun
       skipped.push(`${commit.slice(0, 12)}: ${(e as Error).message}`);
       continue;
     }
-    // Paths relative to the project, as the map has them; a renamed file under both names.
-    const changedSinceMap = i === 0 ? [] : [...new Set(changedFiles(commit, { cwd, to: head }).flatMap(mapPaths))].sort();
+    const changedSinceMap = i === 0 ? [] : changedFiles(commit, { cwd, to: head });
     return { found: true, mergeBase: head, mapCommit: commit, file, map, commitsBack: i, changedSinceMap, skipped };
   }
 

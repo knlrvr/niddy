@@ -15,7 +15,11 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { buildMap, writeMap } from '../src/coverage-map.ts';
-import { FindMapError, findMapForBase } from '../src/find-map.ts';
+import { mapPaths } from '../src/changed-files.ts';
+import { FindMapError, findMapForBase, type FoundMap } from '../src/find-map.ts';
+
+/** The paths to add to the diff: a renamed file under both names. */
+const paths = (found: FoundMap) => [...new Set(found.changedSinceMap.flatMap(mapPaths))].sort();
 
 const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-find-map-'));
 after(() => fs.rmSync(repo, { recursive: true, force: true }));
@@ -72,7 +76,7 @@ describe('findMapForBase', () => {
     assert.equal(found.mapCommit, c3);
     assert.equal(found.map.meta.commit, c3);
     assert.equal(found.commitsBack, 0);
-    assert.deepEqual(found.changedSinceMap, []);
+    assert.deepEqual(paths(found), []);
   });
 
   test('a map two commits back is used, with every file changed since added, renames under both names', () => {
@@ -82,7 +86,7 @@ describe('findMapForBase', () => {
     assert.equal(found.mergeBase, c3);
     assert.equal(found.mapCommit, c1);
     assert.equal(found.commitsBack, 2);
-    assert.deepEqual(found.changedSinceMap, ['src/added.ts', 'src/cart.ts', 'src/gone.ts', 'src/new-name.ts', 'src/old-name.ts']);
+    assert.deepEqual(paths(found), ['src/added.ts', 'src/cart.ts', 'src/gone.ts', 'src/new-name.ts', 'src/old-name.ts']);
   });
 
   test('with no map, says why, so selection runs everything', () => {
@@ -126,7 +130,7 @@ describe('findMapForBase', () => {
       const found = findMapForBase('main', { cwd: repo, dir: '.niddy/ci' });
       assert.ok(found.found);
       assert.equal(found.mapCommit, c2);
-      assert.deepEqual(found.changedSinceMap, ['src/added.ts', 'src/gone.ts']);
+      assert.deepEqual(paths(found), ['src/added.ts', 'src/gone.ts']);
     } finally {
       fs.rmSync(path.join(repo, '.niddy', 'ci'), { recursive: true, force: true });
     }
@@ -141,7 +145,7 @@ describe('findMapForBase', () => {
     try {
       const found = findMapForBase('main', { cwd: project });
       assert.ok(found.found);
-      assert.deepEqual(found.changedSinceMap, ['added.ts', 'cart.ts', 'gone.ts', 'new-name.ts', 'old-name.ts']);
+      assert.deepEqual(paths(found), ['added.ts', 'cart.ts', 'gone.ts', 'new-name.ts', 'old-name.ts']);
     } finally {
       fs.rmSync(path.join(project, '.niddy'), { recursive: true, force: true });
     }
