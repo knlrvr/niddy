@@ -9,10 +9,13 @@
 // niddy can't read). Its attempts' statuses must match `attempts` (default: one attempt that
 // passed), and each attempt's status, worker and earlier tests in the worker must match
 // Playwright's own JSON report (.niddy/playwright/<run>.json).
-// Writes .niddy/report.md. Exits 1 if any checked run has a failure.
+// Also scans each checked run's records for source code, which niddy must never store.
+// Writes .niddy/report.md. Exits 1 if any checked run has a failure or holds source.
 
 import fs from 'node:fs';
 import path from 'node:path';
+// The lab is niddy's own test bed, so it reaches into niddy's source rather than its public API.
+import { scanForSource } from '../../../packages/niddy/src/privacy.ts';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const expected = JSON.parse(fs.readFileSync(path.join(root, 'tests/expected.json'), 'utf8'));
@@ -151,4 +154,11 @@ fs.writeFileSync(path.join(root, '.niddy', 'report.md'), lines.join('\n') + '\n'
 console.log(`\nReport written to .niddy/report.md`);
 
 const anyFail = Object.values(summary).some((r) => r.passed < r.total);
-process.exit(args.includes('--compare') ? 0 : anyFail ? 1 : 0);
+
+const privacy = scanForSource(root, modes.map((m) => path.join(outRoot, m)), []);
+if (privacy.leaks.length) {
+  console.error(`\n--> Source code found, scanning ${privacy.records} record(s):\n    ${privacy.leaks.join('\n    ')}`);
+} else {
+  console.log(`--> No source code in ${privacy.records} record(s)`);
+}
+process.exit(privacy.leaks.length ? 1 : args.includes('--compare') ? 0 : anyFail ? 1 : 0);

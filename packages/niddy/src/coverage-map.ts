@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import type { BuildFingerprint, LockfileHash } from './fingerprint.ts';
+import { refuseSourcesContent } from './privacy.ts';
 
 /** Version of the map format. A reader refuses any other. */
 // 2 added `lockfile`, `build` and `sourceMapIdentity` to the metadata.
@@ -142,8 +143,10 @@ export function buildMap(records: RunRecord[], meta: Omit<MapMeta, 'playwrightVe
 }
 
 export function writeMap(file: string, map: CoverageMap): void {
+  const json = JSON.stringify(map);
+  refuseSourcesContent(json, file);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, zlib.gzipSync(JSON.stringify(map)));
+  fs.writeFileSync(file, zlib.gzipSync(json));
 }
 
 /** Reads a map, and refuses one from another schema or whose file index disagrees with its tests. */

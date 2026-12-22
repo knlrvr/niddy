@@ -1,4 +1,5 @@
-// `niddy doctor`: checks a Playwright project's niddy setup, then the last run's records.
+// `niddy doctor`: checks a Playwright project's niddy setup, then the last run's records, then
+// that no record or saved map holds source code (see privacy.ts).
 //
 // Setup comes from Playwright itself: `playwright test --list` with doctor-reporter.ts, so the
 // config resolves exactly as in a real run. Any ✗ makes the doctor exit non-zero, and so does a
@@ -11,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DoctorListing, DoctorProject, DoctorTest } from './doctor-reporter.ts';
+import { scanForSource } from './privacy.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ext = path.extname(fileURLToPath(import.meta.url));
@@ -204,10 +206,26 @@ export function diagnose(listing: DoctorListing, cwd: string, run: string): Diag
   if (skipped) results.push({ level: 'note', text: `${skipped} skipped test(s) aren't counted.` });
   if (others) results.push({ level: 'note', text: `${others} test(s) in non-Chromium projects aren't counted.` });
 
+  // No source code in the last run's records or in any saved map.
+  const privacy: Line[] = [];
+  const mapDirs = [...new Set(chromium.map((p) => path.resolve(cwd, p.outDir, 'maps')))];
+  const scan = scanForSource(cwd, outDirs, mapDirs);
+  const scanned = `${scan.records} record(s) and ${scan.maps} map(s)`;
+  if (scan.leaks.length) {
+    privacy.push({
+      level: 'fail',
+      text: `Source code found, scanning ${scanned}. niddy never stores source; please report this as a bug.`,
+      details: scan.leaks.slice(0, 10).concat(scan.leaks.length > 10 ? [`and ${scan.leaks.length - 10} more`] : []),
+    });
+  } else if (scan.records + scan.maps) {
+    privacy.push({ level: 'ok', text: `No source code in ${scanned}` });
+  }
+
   const sections = [
     { title: 'Setup', lines: setup },
     { title: 'Source maps', lines: maps },
     { title: `Last run ("${run}")`, lines: results },
+    { title: 'Privacy', lines: privacy },
   ];
   return { sections, ok: sections.every((s) => s.lines.every((l) => l.level !== 'fail')) };
 }

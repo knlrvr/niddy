@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { RECORD_SCHEMA, describeAttempt, describeTest, recordFileName } from './attempt.ts';
 import { runNameFromEnv } from './global-setup.ts';
 import { CoverageMapper, type ScriptCoverage } from './map-coverage.ts';
+import { refuseSourcesContent } from './privacy.ts';
 import { ServiceWorkerRecorder } from './service-workers.ts';
 
 /** Launch arguments niddy needs. Chrome's RenderDocument discards a page's coverage on navigation. */
@@ -555,7 +556,10 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
 
       const outDir = path.resolve(root, niddyOutDir, 'runs', runName);
       fs.mkdirSync(outDir, { recursive: true });
-      fs.writeFileSync(path.join(outDir, recordFileName(testIdentity, attempt)), JSON.stringify(result, null, 2));
+      const recordFile = path.join(outDir, recordFileName(testIdentity, attempt));
+      const json = JSON.stringify(result, null, 2);
+      refuseSourcesContent(json, recordFile);
+      fs.writeFileSync(recordFile, json);
     },
     { auto: true },
   ],
