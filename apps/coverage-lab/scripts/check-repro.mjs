@@ -8,7 +8,9 @@
 //   - run under other stress, it starts counting from zero;
 //   - `niddy flake explain` compares exactly the runs repro collected under the setting it picks,
 //     labels nothing about a coin flip strong, writes an HTML report calling nothing an
-//     explanation, and `flake clusters` clusters nothing.
+//     explanation, and `flake clusters` clusters nothing;
+//   - `flake verify` delays the session response by 300 ms in its intervention batches and not
+//     in its controls.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -70,6 +72,30 @@ const html = fs.readFileSync(htmlFile, 'utf8');
 check(html.startsWith('<!DOCTYPE html>') && !/<script|root cause/i.test(html) && /No explanation has enough evidence yet|Nothing is more common/.test(html), `explain --html wrote: ${html.slice(0, 300)}`);
 const clusters = JSON.parse(execFileSync(process.execPath, [niddy, 'flake', 'clusters', '--json'], { cwd: root, encoding: 'utf8' }));
 check(clusters.tests >= 1 && clusters.clusters.length === 0 && clusters.errors.length === 0, `flake clusters put a coin flip in a cluster: ${JSON.stringify(clusters)}`);
+
+// flake verify: the delay reaches the page in the intervention batches, and only there.
+const verifyStart = Date.now();
+const verified = JSON.parse(
+  execFileSync(process.execPath, [niddy, 'flake', 'verify', 'a coin flip', '--playwright-config', 'playwright.repro.config.ts', '--delay', 'GET /api/session.json', '--ms', '300', '--runs', '2', '--batch', '1', '--json'], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, NIDDY_EVENTS: '1' },
+  }),
+);
+check(verified.control.passed + verified.control.failed === 2 && verified.intervened.passed + verified.intervened.failed === 2 && typeof verified.supported === 'boolean', `flake verify returned ${JSON.stringify(verified)}`);
+const verifyRuns = fs.readdirSync(path.join(outDir, 'runs')).filter((d) => d.startsWith('verify-') && fs.statSync(path.join(outDir, 'runs', d)).mtimeMs >= verifyStart);
+check(verifyRuns.length === 4, `flake verify left ${verifyRuns.length} run folders, not 4`);
+for (const run of verifyRuns) {
+  const runDir = path.join(outDir, 'runs', run);
+  for (const f of fs.readdirSync(runDir).filter((x) => x.endsWith('.json'))) {
+    const r = JSON.parse(fs.readFileSync(path.join(runDir, f), 'utf8'));
+    const events = r.events ? JSON.parse(fs.readFileSync(path.join(runDir, r.events.file), 'utf8')).events : [];
+    const request = events.find((ev) => ev.kind === 'request' && ev.url.includes('/api/session.json'));
+    const session = events.find((ev) => ev.kind === 'response' && ev.id === request?.id);
+    const delayed = run.includes('-delay-');
+    check(session && (delayed ? session.durationMs >= 300 : session.durationMs < 300), `in ${run}, the session response took ${session?.durationMs} ms${delayed ? ', under the 300 ms delay' : ', though the control has no delay'}`);
+  }
+}
 
 if (problems.length) {
   console.error(`Repro check failed:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
