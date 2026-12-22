@@ -13,6 +13,9 @@ export default defineConfig({
   use: {
     ...devices['Desktop Chrome'],
     baseURL: 'http://localhost:4173',
+    // Neither the machine's nor a common one, so the check knows the browser's came through.
+    timezoneId: 'Asia/Dhaka',
+    locale: 'fr-CA',
     launchOptions: {
       ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
       args: niddyChromiumArgs,

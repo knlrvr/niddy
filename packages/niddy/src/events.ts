@@ -25,7 +25,7 @@ import { globToRegExp } from './config.ts';
 import { withoutUrlSecrets } from './privacy.ts';
 
 /** Version of the events file format. */
-export const EVENTS_SCHEMA = 1;
+export const EVENTS_SCHEMA = 2;
 /** Version of niddy's own redaction rules, part of every policy ID. */
 export const REDACTION_RULES = 1;
 
@@ -214,12 +214,17 @@ export type EventsFile = {
   state: { cookies: CookieState[]; storage: StorageState[] };
   /** What went wrong while recording, such as a redaction hook that threw. */
   errors: string[];
+  /** The browser's time zone, locale and UTC offset, from the test's first document. Schema 2. */
+  env?: BrowserEnvironment;
 };
+
+export type BrowserEnvironment = { browserTimeZone: string | null; browserLocale: string | null; browserUtcOffsetMinutes: number | null };
 
 /** What the page script sends: an action, or the storage it found when its document started. */
 type PageMessage =
   | { kind: 'action'; t: number; type: string; target: ActionTarget; key?: string; trusted?: false }
-  | { kind: 'storage'; origin: string; local: Record<string, string> | null; session: Record<string, string> | null };
+  | { kind: 'storage'; origin: string; local: Record<string, string> | null; session: Record<string, string> | null }
+  | { kind: 'env'; timeZone: unknown; locale: unknown; utcOffsetMinutes: unknown };
 
 /**
  * Runs in every document of the context, before its own scripts. It reads storage as the page
@@ -261,6 +266,8 @@ function pageScript() {
     }
   };
   send({ kind: 'storage', origin: location.href, local: read('localStorage'), session: read('sessionStorage') });
+  const zone = Intl.DateTimeFormat().resolvedOptions();
+  send({ kind: 'env', timeZone: zone.timeZone, locale: navigator.language, utcOffsetMinutes: -new Date().getTimezoneOffset() });
   document.addEventListener('DOMContentLoaded', () => send({ kind: 'flush' }), { once: true });
 
   const describe = (node: EventTarget | null) => {
@@ -347,6 +354,7 @@ function compare(start: Snapshot | null, end: Snapshot | null): { key: string; e
 /** Records one test's context. Install before the test body, finish after it. */
 export class EventRecorder {
   readonly policy: EventPolicy;
+  private browserEnv: BrowserEnvironment | null = null;
   private options: Resolved;
   private startedAt: number;
   private events: RecordedEvent[] = [];
@@ -466,6 +474,14 @@ export class EventRecorder {
       });
     } else if (message.kind === 'storage') {
       this.noteStorage(message, 'start');
+    } else if (message.kind === 'env' && !this.browserEnv) {
+      // A time zone or locale is a short IANA or BCP 47 name; anything else isn't kept.
+      const name = (v: unknown) => (typeof v === 'string' && /^[A-Za-z0-9_+\-\/]{1,64}$/.test(v) ? v : null);
+      this.browserEnv = {
+        browserTimeZone: name(message.timeZone),
+        browserLocale: name(message.locale),
+        browserUtcOffsetMinutes: typeof message.utcOffsetMinutes === 'number' && Number.isInteger(message.utcOffsetMinutes) ? message.utcOffsetMinutes : null,
+      };
     }
   }
 
@@ -629,6 +645,7 @@ export class EventRecorder {
       dropped: this.dropped,
       state: { cookies, storage },
       errors: this.errors,
+      ...(this.browserEnv ? { env: this.browserEnv } : {}),
     };
   }
 }

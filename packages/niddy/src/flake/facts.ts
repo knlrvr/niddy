@@ -26,12 +26,15 @@
 
 import type { AlignedEvent, Alignment } from './align.ts';
 
-export type FactKind = 'order' | 'timing' | 'value' | 'state' | 'presence';
+export type FactKind = 'environment' | 'order' | 'timing' | 'value' | 'state' | 'presence';
 
 /** How much a kind of fact counts. Order and timing are most often causes; presence most often a symptom. */
-export const KIND_WEIGHT: Record<FactKind, number> = { order: 1, timing: 1, value: 0.8, state: 0.8, presence: 0.6 };
-/** Between kinds of the same weight, which leads a hypothesis: what the app did before how the run started. */
-const KIND_ORDER: FactKind[] = ['order', 'timing', 'value', 'state', 'presence'];
+export const KIND_WEIGHT: Record<FactKind, number> = { environment: 1, order: 1, timing: 1, value: 0.8, state: 0.8, presence: 0.6 };
+/**
+ * Between kinds of the same weight, which leads a hypothesis: where the run ran first (environment.ts),
+ * then what the app did, then how the run started.
+ */
+const KIND_ORDER: FactKind[] = ['environment', 'order', 'timing', 'value', 'state', 'presence'];
 
 export type Fact = {
   /** Stable across runs: what the fact says, as a key. */

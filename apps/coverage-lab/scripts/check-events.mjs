@@ -4,13 +4,16 @@
 //     navigations, requests and responses, console message and page error;
 //   - only allowlisted headers were kept, the named body was kept and redacted, fetch bodies hashed;
 //   - cookies and storage are named with the right start, end and changed flags;
-//   - none of the planted secrets, nor the email address, appears anywhere in the run's files;
+//   - the events file has the browser's time zone, locale and offset, and the record the environment;
+//   - none of the planted secrets, nor the email address, the host name or the user name, appears
+//     anywhere in the run's files;
 //   - the test with events off has no events file;
 //   - normalized, the recording's events have the keys Explain lines runs up by, and the
 //     test.step around the checkout opens a window with the click in the next;
 //   - no file holds source code.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { splitWindows } from '../../../packages/niddy/src/flake/align.ts';
 import { normalizeEvents } from '../../../packages/niddy/src/flake/normalize.ts';
@@ -36,6 +39,9 @@ else {
   check(file.policy.id === on.events.policy, "the record's policy ID isn't the file's");
   check(file.testId === on.test.id, "the events file names another test");
   const events = file.events;
+  check(JSON.stringify(file.env) === JSON.stringify({ browserTimeZone: 'Asia/Dhaka', browserLocale: 'fr-CA', browserUtcOffsetMinutes: 360 }), `the browser environment was kept as ${JSON.stringify(file.env)}`);
+  const env = on.env ?? {};
+  check(typeof env.os === 'string' && env.node === process.version && env.cpus > 0 && env.memoryGb >= 0 && env.workers === 1 && typeof env.timeZone === 'string', `the record's environment is ${JSON.stringify(env)}`);
   const of = (kind) => events.filter((e) => e.kind === kind);
 
   check(of('navigation').some((e) => e.url === 'http://localhost:4173/events.html'), 'no navigation to /events.html');
@@ -96,7 +102,9 @@ else {
 }
 
 // Every file of the run, records included.
-const secrets = ['cookie-secret-123', 'storage-secret-321', 'session-secret-654', 'query-secret-456', 'header-secret-789', 'typed-secret-000', 'preset-secret-111', 'compact', 'roomy', 'jane@example.com', 'ops@example.com'];
+// The host and user names, when long enough not to be a word the files hold anyway (CI's user is `runner`).
+const machine = [os.hostname(), os.userInfo().username].filter((name) => name.length >= 8);
+const secrets = [...machine, 'cookie-secret-123', 'storage-secret-321', 'session-secret-654', 'query-secret-456', 'header-secret-789', 'typed-secret-000', 'preset-secret-111', 'compact', 'roomy', 'jane@example.com', 'ops@example.com'];
 const files = [...fs.readdirSync(runDir).filter((f) => f.endsWith('.json')), ...eventFiles.map((f) => `events/${f}`)];
 for (const f of files) {
   const text = fs.readFileSync(path.join(runDir, f), 'utf8');

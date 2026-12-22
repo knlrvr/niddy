@@ -830,6 +830,11 @@ async function flakeExplain() {
     console.log('\nNothing is more common in the failing runs than in the passing ones.');
     return;
   }
+  // Environments first: an app-level fact means little if every failure ran in one time zone.
+  const varying = result.environment.map((e) => e.label);
+  if (result.environmentLeads) console.log(`Environment: failures cluster on one: ${result.hypotheses[0].lead.text}. Facts about the app below may follow from it.`);
+  else if (varying.length) console.log(`Environment: ${varying.join(', ')} varied, and no value of them tells failing runs from passing ones.`);
+  else console.log('Environment: the same in every run.');
   console.log('');
   for (const [i, h] of result.hypotheses.slice(0, top).entries()) {
     console.log(`${i + 1}. ${h.lead.text} [${h.confidence}]`);
