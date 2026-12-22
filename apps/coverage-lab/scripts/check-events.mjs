@@ -6,10 +6,12 @@
 //   - cookies and storage are named with the right start, end and changed flags;
 //   - none of the planted secrets, nor the email address, appears anywhere in the run's files;
 //   - the test with events off has no events file;
+//   - normalized, the recording's events have the keys Explain lines runs up by;
 //   - no file holds source code.
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { normalizeEvents } from '../../../packages/niddy/src/flake/normalize.ts';
 import { scanForSource } from '../../../packages/niddy/src/privacy.ts';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -69,6 +71,20 @@ else {
   check(key('local', 'lab-seen')?.start === false && key('local', 'lab-seen')?.end === true, `lab-seen: ${JSON.stringify(key('local', 'lab-seen'))}`);
   check(key('session', 'lab-tab')?.end === true, `lab-tab: ${JSON.stringify(key('session', 'lab-tab'))}`);
   check(file.errors.length === 0, `recording errors: ${file.errors.join(' | ')}`);
+
+  const keys = normalizeEvents(file).events.map((e) => e.key);
+  for (const key of [
+    'navigate http://localhost:4173/events.html',
+    'request GET http://localhost:4173/api/session.json?token',
+    'response GET http://localhost:4173/api/session.json?token',
+    'click button "Check out" [testid=checkout]',
+    'keydown Enter input #password [type=password]',
+    'response GET http://localhost:4173/api/flags.json',
+    'console.log signed in as Jane <<email>>',
+    'page error Error: payment failed for <email>',
+  ]) {
+    check(keys.includes(key), `normalized, no event has the key "${key}"`);
+  }
 }
 
 // Every file of the run, records included.
