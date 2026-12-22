@@ -1,4 +1,4 @@
-// Checks `niddy select` on the storefront with seven pull requests. The expected answers come
+// Checks `niddy select` on the storefront with eight pull requests. The expected answers come
 // from the run's records and a plain reading of the test files, never through niddy's own code.
 //
 //   1. Change the cart total (src/lib/totals.ts): the tests whose records touched it (including
@@ -14,6 +14,10 @@
 //   6. Change src/components/size-guide-button.tsx, which only one test in catalog.spec.ts
 //      touched: the whole file, for its beforeAll hook.
 //   7. Edit an API route: everything, by the server-code rule.
+//   8. Edit next.config.ts: everything, because the build no longer matches the map's (as well as
+//      by the build-config rule).
+//
+// Every other pull request must keep the map: the build, lockfile and versions still match.
 //
 // Run after the suite. The pull requests are made in a throwaway clone of this repo at HEAD, so
 // the working tree here is never touched: the run's map is saved there as HEAD's, the files are
@@ -115,6 +119,7 @@ try {
   results.serial = pullRequest((a) => fs.appendFileSync(path.join(a, 'src/lib/returns.ts'), '\n// A change.\n'));
   results.beforeAll = pullRequest((a) => fs.appendFileSync(path.join(a, 'src/components/size-guide-button.tsx'), '\n// A change.\n'));
   results.route = pullRequest((a) => fs.appendFileSync(path.join(a, 'src/app/api/products/route.ts'), '\n// A server-side change.\n'));
+  results.buildConfig = pullRequest((a) => fs.appendFileSync(path.join(a, 'next.config.ts'), '\n// A build change.\n'));
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
@@ -169,6 +174,11 @@ lines.push(`Changing src/components/size-guide-button.tsx, touched by one test i
 // 7. Server code.
 if (JSON.stringify(results.route.runAll.map((r) => r.rule)) !== '["server-code"]') problems.push(`an API route: should run everything by server-code, but gave ${JSON.stringify(results.route.runAll)}`);
 lines.push('Changing an API route runs everything, by the server-code rule.');
+
+// 8. The build.
+const mapBuild = results.buildConfig.runAll.find((r) => r.rule === 'map-build');
+if (!mapBuild?.reason.includes('next.config.ts changed')) problems.push(`next.config.ts: should run everything, naming the build input, but gave ${JSON.stringify(results.buildConfig.runAll)}`);
+lines.push(`Changing next.config.ts runs everything: ${mapBuild?.reason}.`);
 
 if (problems.length) {
   console.error(`niddy select is wrong on the storefront:\n  ${problems.join('\n  ')}`);

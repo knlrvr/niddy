@@ -15,6 +15,9 @@ const repoModules = fileURLToPath(new URL('../../../node_modules', import.meta.u
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'niddy-cli-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
+// The Playwright the records say ran them: the installed one, so a map built from them matches.
+const playwrightVersion = (JSON.parse(fs.readFileSync(path.join(repoModules, '@playwright', 'test', 'package.json'), 'utf8')) as { version: string }).version;
+
 function record(id: string, title: string, retry: number, status: string, touched: string[]) {
   return {
     schema: 2,
@@ -28,6 +31,7 @@ function record(id: string, title: string, retry: number, status: string, touche
     touched,
     unmappedScripts: [],
     errors: [],
+    env: { playwright: playwrightVersion, browser: '140.0.0.0' },
   };
 }
 
@@ -145,6 +149,17 @@ test('niddy select lists the tests a change touched, with reasons, and runs ever
     assert.deepEqual(json.tests.map((t: { id: string }) => t.id), ['t-flaky']);
     assert.deepEqual(json.changes.map((c: { path: string }) => c.path), ['src/price.ts']);
     assert.equal(json.map.commit, head);
+
+    // A build environment variable that differs from the map's: no file in the diff shows it, so
+    // only the map's build fingerprint can tell.
+    const withFlavor = (flavor: string, ...args: string[]) =>
+      spawnSync(process.execPath, [cli, ...args], { cwd: repo, encoding: 'utf8', env: { ...process.env, BUILD_FLAVOR: flavor } });
+    assert.equal(withFlavor('trial', 'record', '--build-env', 'BUILD_FLAVOR').status, 0);
+    assert.deepEqual(JSON.parse(withFlavor('trial', 'select', '--base', 'HEAD', '--json').stdout).runAll, []);
+    const otherFlavor = withFlavor('full', 'select', '--base', 'HEAD');
+    assert.equal(otherFlavor.status, 0, otherFlavor.stderr);
+    assert.match(otherFlavor.stdout, /Run all 2 tests:\n {2}- The build doesn't match the one the map ran against: the BUILD_FLAVOR environment variable changed \[map-build\]/);
+    assert.equal(spawnSync(process.execPath, [cli, 'record'], { cwd: repo, encoding: 'utf8' }).status, 0);
 
     // A Playwright config that fails to load: the suite can't be listed, so everything runs.
     fs.writeFileSync(path.join(repo, 'playwright.config.ts'), "throw new Error('broken config');\n");

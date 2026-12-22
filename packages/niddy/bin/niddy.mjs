@@ -272,6 +272,11 @@ async function select() {
   const selection = found.found
     ? selectTests(found.map, changes, config, { read: readChanged, importersOf: (file) => imports.importersOf(file) })
     : { runAll: [{ rule: 'no-map', reason: `${found.reason} Record one on ${base} with niddy record.` }], tests: [], files: [], ignored: [], total: 0 };
+  // A map recorded against another build, lockfile, collector or Playwright can't answer for this one.
+  if (found.found) {
+    const { mapMismatches, stateBeforeRun } = await import('../src/compatibility.ts');
+    selection.runAll.unshift(...mapMismatches(found.map.meta, stateBeforeRun(process.cwd(), found.map.meta)));
+  }
   if (found.found && !selection.runAll.length) {
     const expanded = expand(selection, imports);
     if (expanded) Object.assign(selection, expanded);
