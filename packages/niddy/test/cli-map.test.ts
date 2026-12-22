@@ -423,6 +423,21 @@ test('niddy audit adds a line per audit to the ledger and never changes one alre
     const estimated = spawnSync(process.execPath, [cli, 'select', '--base', 'HEAD', '--mode', 'selective'], { cwd: repo, encoding: 'utf8', env: quietEnv });
     assert.match(estimated.stdout, /Test time avoided: 10 ms of 20 ms of test time\.\nThat's about 3 ms of wall-clock time, from the median ratio of wall-clock to test time \(0\.25\) in 10 full runs\./);
 
+    // The pull request report, from the same selection and the ledger: the ten timed lines
+    // above copied the fallback audit, so 3 of 14 audits would have skipped tests.
+    const reportFile = path.join(repo, 'report', 'niddy.md');
+    const reported = spawnSync(process.execPath, [cli, 'select', '--base', 'HEAD', '--mode', 'selective', '--pr', String(unsampledPullRequest), '--report', 'report/niddy.md'], { cwd: repo, encoding: 'utf8', env: quietEnv });
+    assert.equal(reported.status, 0, reported.stderr);
+    assert.match(reported.stdout, /Wrote the pull request report to report\/niddy\.md\./, reported.stderr);
+    const report = fs.readFileSync(reportFile, 'utf8');
+    assert.match(report, /^## niddy: 1 of 2 tests selected\n/);
+    assert.match(report, /isn't in the 10% sampled for audit, so the selection runs\./);
+    assert.match(report, /\| Audit \| 2 raw misses across 3 audits where niddy would have skipped tests \(95% upper bound on the miss rate: 98\.3%\) \|/);
+    assert.match(report, /\| Misses by label \| 0 likely flaky, 0 likely regression, 2 unclear \|/);
+    assert.match(report, /\| Fallback \| the whole suite in 11 of 14 audits \(78\.6%\): dependencies 11 \|/);
+    assert.match(report, /\| `tests\/cart\.spec\.ts` › adds a reel \| touched src\/price\.ts \(modified\) \|/);
+    assert.match(report, /### Skipped \(1\)[\s\S]*- `tests\/cart\.spec\.ts` › shows the total/);
+
     // In selective mode, a pull request that wasn't sampled ran only its selection: nothing to audit.
     const before = fs.readFileSync(ledger, 'utf8');
     const skipped = audit({ NIDDY_PR_NUMBER: String(unsampledPullRequest) }, '--mode', 'selective');

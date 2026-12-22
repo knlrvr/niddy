@@ -235,7 +235,8 @@
           <li class="is-done"><p><strong>Confidence bound and fallback rate</strong>: every audit prints an exact (Clopper–Pearson) 95% upper bound on the share of audits with a miss, counting only those where niddy would have skipped tests, and how often it would have run the whole suite instead, by rule.</p></li>
           <li class="is-done"><p><strong>Shadow mode first</strong>: a new repo starts in shadow mode, where <code>niddy select --run</code> shows the selection but runs everything. Selective mode runs the selection, except on a share of pull requests (10% by default) picked for audit by a hash of their number, which run the whole suite. Every merge to main is audited.</p></li>
           <li class="is-done"><p><strong>Time saved</strong>: the test time a selection skips, from the skipped tests' durations, and an estimate of the wall-clock time that is, held back until the ledger has 10 timed full runs.</p></li>
-          <li class="is-next"><p><strong>The pull request report</strong>: what ran and why, time saved, and the audit's running result, in a comment and an HTML page.</p></li>
+          <li class="is-done"><p><strong>The pull request report</strong>: <code>npx niddy select --report report.md</code> writes Markdown for a pull request comment: the selected tests and why, the skipped ones, time saved, the audit's raw misses with their upper bound, the fallback rate, and any known-flaky test in the selection.</p></li>
+          <li class="is-next"><p><strong>An HTML report</strong> with the same content, as one static file.</p></li>
           <li class="is-later"><p><strong>Flake explanations</strong>, once selection is in real use.</p></li>
         </ul>
       </section>
