@@ -27,7 +27,7 @@ import { withoutUrlSecrets } from './privacy.ts';
 /** Version of the events file format. */
 export const EVENTS_SCHEMA = 2;
 /** Version of niddy's own redaction rules, part of every policy ID. */
-export const REDACTION_RULES = 1;
+export const REDACTION_RULES = 2;
 
 /** Where a piece of text came from, for `redact.text`. */
 export type TextSource = 'console' | 'error' | 'action' | 'step' | 'storage-key' | 'cookie-name';
@@ -108,13 +108,41 @@ export function eventPolicy(options: Resolved): EventPolicy {
   return { id, ...described };
 }
 
-// niddy's own rules. Each replaces a kind of secret or personal detail with a placeholder.
-const RULES: [RegExp, string][] = [
+// niddy's own rules. Each replaces a kind of secret or personal detail with a placeholder. Order
+// matters: a whole private key goes first, and providers' tokens go before the card-number rule,
+// which would cut a Slack token's digits out of it.
+type Rule = [RegExp, string | ((match: string, ...groups: string[]) => string)];
+
+/** Basic credentials are base64 of `user:password`; "Basic plan" isn't. */
+const basicCredentials = (match: string, encoded: string) => {
+  if (encoded.length % 4 !== 0) return match;
+  const decoded = Buffer.from(encoded, 'base64').toString('latin1');
+  return decoded.includes(':') && /^[\x20-\x7e]+$/.test(decoded) ? 'Basic <token>' : match;
+};
+
+/** A value given for a key that names a secret keeps its quotes and loses its text. */
+const SECRET_KEYS = 'password|passwd|secret|client[_-]?secret|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|id[_-]?token|token|private[_-]?key';
+const secretValue = (_m: string, key: string, double?: string, single?: string) => `${key}${double !== undefined ? '"<secret>"' : single !== undefined ? "'<secret>'" : '<secret>'}`;
+
+const RULES: Rule[] = [
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '<private key>'],
+  [/\bBasic\s+([A-Za-z0-9+/]{4,}={0,2})(?![A-Za-z0-9+/=])/g, basicCredentials],
   [/\bBearer\s+[^\s"',;]+/gi, 'Bearer <token>'],
   [/\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*/g, '<jwt>'],
+  // Providers' tokens, by their prefixes: AWS access key IDs, Stripe, Slack, GitHub and Google keys.
+  [/\b(?:AKIA|ASIA|ABIA|ACCA|AGPA|AIDA|AIPA|ANPA|ANVA|APKA|AROA|ASCA)[A-Z0-9]{16}\b/g, '<secret>'],
+  [/\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{10,}\b/g, '<secret>'],
+  [/\bxox[abeoprs]-[A-Za-z0-9-]{10,}/g, '<secret>'],
+  [/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g, '<secret>'],
+  [/\bAIza[0-9A-Za-z_-]{35}\b/g, '<secret>'],
+  // password=..., "apiKey": "...", client_secret: ... in any text.
+  [new RegExp(`(\\b(?:${SECRET_KEYS})["']?\\s*[:=]\\s*)(?:"((?:[^"\\\\]|\\\\.)*)"|'([^']*)'|[^\\s,;&"'}\\]]+)`, 'gi'), secretValue],
   [/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '<email>'],
   // 13 to 19 digits, maybe split by spaces or dashes: a card number's shape.
   [/\b\d(?:[ -]?\d){12,18}\b/g, '<number>'],
+  // A 40-character run with a slash or plus, standing on its own: an AWS secret access key's shape.
+  // A URL path's segments follow a slash, so they don't match.
+  [/(?<![A-Za-z0-9/+=_-])(?=[A-Za-z0-9/+]*[/+])(?=[A-Za-z0-9/+]*\d)(?=[A-Za-z0-9/+]*[a-z])(?=[A-Za-z0-9/+]*[A-Z])[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=_-])/g, '<secret>'],
 ];
 // Long runs of letters and digits mixing both are keys, tokens or signatures. UUIDs are IDs, kept
 // for Explain's normalization to rename.
@@ -124,7 +152,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** `s` through niddy's rules: URLs cut to scheme, host and path, then every secret pattern replaced. Capped in length. */
 export function redactText(s: string, max = MAX_TEXT): string {
   let out = withoutUrlSecrets(s);
-  for (const [pattern, replacement] of RULES) out = out.replace(pattern, replacement);
+  for (const [pattern, replacement] of RULES) out = out.replace(pattern, replacement as (m: string, ...g: string[]) => string);
   out = out.replace(LONG_SECRET, (m) => (UUID.test(m) || !/\d/.test(m) || !/[A-Za-z]/.test(m) ? m : '<secret>'));
   return out.length > max ? `${out.slice(0, max)}…` : out;
 }

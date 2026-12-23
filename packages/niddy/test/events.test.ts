@@ -57,6 +57,55 @@ describe('redactText', () => {
     );
   });
 
+  // Made-up credentials in each provider's shape. They're joined at runtime so no literal token
+  // sits in the source for a secret scanner to flag.
+  const j = (...parts: string[]) => parts.join('');
+  const credentials: [string, string, string][] = [
+    ['GitHub token', `token ${j('gh', 'p_', 'aB3dEfGhIjKlMnOpQrStUvWxYz0123456789')}`, 'token <secret>'],
+    ['GitHub fine-grained token', j('github', '_pat_', '11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWX'), '<secret>'],
+    ['AWS access key ID', `key ${j('AK', 'IA', 'IOSFODNN7EXAMPLE')}`, 'key <secret>'],
+    ['AWS temporary access key ID', `key ${j('AS', 'IA', 'Y34FZKBOKMUTVV7A')}`, 'key <secret>'],
+    ['AWS secret access key', `secret ${j('wJalrXUtnFEMI/K7MDENG/', 'bPxRfiCYEXAMPLEKEY')}`, 'secret <secret>'],
+    ['Stripe secret key', `using ${j('sk', '_live_', '51H8abcDEFghiJKLmnoPQR')}`, 'using <secret>'],
+    ['Stripe restricted key', j('rk', '_test_', '4eC39HqLyjWDarjtT1zdp7dc'), '<secret>'],
+    ['Slack bot token', j('xo', 'xb-', '123456789012-1234567890123-AbCdEfGhIjKlMnOpQrStUvWx'), '<secret>'],
+    ['Slack user token', `slack ${j('xo', 'xp-', '1234-5678-9012-abcdef')}`, 'slack <secret>'],
+    ['Google API key', j('AI', 'za', 'SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q'), '<secret>'],
+    ['Basic credentials', `Authorization: Basic ${Buffer.from('user:password').toString('base64')}`, 'Authorization: Basic <token>'],
+    ['Bearer token', 'Authorization: Bearer abc.def', 'Authorization: Bearer <token>'],
+    ['password in JSON', '{"password":"hunter2!Secret"}', '{"password":"<secret>"}'],
+    ['password in a query-like pair', 'login with password=hunter2 failed', 'login with password=<secret> failed'],
+    ['API key in config', "apiKey: 'abc123'", "apiKey: '<secret>'"],
+    ['client secret', 'client_secret=s3cr3t&grant=x', 'client_secret=<secret>&grant=x'],
+    ['private key', '-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----', '<private key>'],
+    ['JWT', j('eyJhbGciOiJIUzI1NiJ9', '.eyJzdWIiOiIxIn0', '.dozjgNryP4J3jVmNHl0w5N'), '<jwt>'],
+    ['email', 'contact jane.doe@example.com', 'contact <email>'],
+    ['card number', 'card 4242 4242 4242 4242', 'card <number>'],
+  ];
+  test(`redacts each of ${credentials.length} credential formats`, () => {
+    const kept = credentials.filter(([, raw, want]) => redactText(raw) !== want).map(([name, raw]) => `${name}: ${redactText(raw)}`);
+    assert.deepEqual(kept, []);
+  });
+
+  test('leaves ordinary text, paths and IDs as they are', () => {
+    const ordinary = [
+      '/api/products/12345/reviews',
+      '/_next/static/chunks/0dggv1373-leo.js',
+      '/assets/events-C0kxgIGu.js',
+      'https://shop.test/api/stock/reels',
+      '2026-12-22T21:43:11.000Z',
+      'price $189.00, 3 items',
+      'Basic information about the plan',
+      'Basic plan selected',
+      'token expired, signing in again',
+      'password must be at least 10 characters',
+      'the secret_santa flag is on',
+      'session 3f2504e0-4f89-11d3-9a0c-0305e82c3301',
+      'Skipping sk_ prefix check',
+    ];
+    assert.deepEqual(ordinary.filter((s) => redactText(s) !== s).map((s) => `${s} -> ${redactText(s)}`), []);
+  });
+
   test('cuts URLs to scheme, host and path', () => {
     assert.equal(redactText('GET https://user:pw@api.example.com/v1/items?token=abc#x failed'), 'GET https://api.example.com/v1/items failed');
   });
