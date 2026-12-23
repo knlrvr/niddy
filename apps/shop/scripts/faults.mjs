@@ -8,7 +8,12 @@
 //   4. `niddy select --base HEAD` picks tests for the patch.
 //   5. Every test that caught the fault must be among them.
 //
-// A fault no test catches is logged as undetectable and not counted; one that breaks the build,
+// Each verdict also says how many tests niddy would have run: a fault caught because niddy ran
+// the whole suite (a safety rule, or a selection as big as the suite) proves less than one caught
+// by a selection narrower than the suite, so the summary counts those apart.
+//
+// A fault no test catches is logged as undetectable and not counted: it's a gap in the
+// storefront's suite, not in selection. One that breaks the build,
 // or keeps the server from starting, is caught before any test runs, by any selection that runs
 // a test at all. Any other run that stops short of the whole suite (a port already in use, say)
 // stops the harness, as it would otherwise read as undetectable. The harness checks itself too: with one of the tests that
@@ -84,7 +89,13 @@ function readReport(reportFile, app) {
       file: path.relative(fs.realpathSync(app), path.join(fs.realpathSync(report.config.rootDir), spec.file)).split(path.sep).join('/'),
       title: spec.title,
     }));
-  return { failed, tests: expected + unexpected + flaky + skipped, errors: (report.errors ?? []).map((e) => e.message.split('\n')[0]) };
+  // Every test's ID by file, for counting what a whole-file selection runs.
+  const byFile = new Map();
+  for (const spec of report.suites.flatMap(specs)) {
+    const file = path.relative(fs.realpathSync(app), path.join(fs.realpathSync(report.config.rootDir), spec.file)).split(path.sep).join('/');
+    byFile.set(file, [...(byFile.get(file) ?? []), spec.id]);
+  }
+  return { failed, byFile, tests: expected + unexpected + flaky + skipped, errors: (report.errors ?? []).map((e) => e.message.split('\n')[0]) };
 }
 
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -165,11 +176,13 @@ try {
     const answer = JSON.parse(execFileSync(process.execPath, [niddy, 'select', '--base', head, '--json'], { cwd: app, encoding: 'utf8', env }));
     let selected = 'all';
     if (!answer.runAll.length) {
-      const files = new Set(answer.files.map((f) => f.file));
       selected = new Set(answer.tests.map((t) => t.id));
       // A whole file runs every test in it: the ones that failed included.
-      for (const t of full.failed) if (files.has(t.file)) selected.add(t.id);
+      for (const f of answer.files) for (const id of baseline.byFile.get(f.file) ?? []) selected.add(id);
+      for (const t of full.failed) if (answer.files.some((f) => f.file === t.file)) selected.add(t.id);
     }
+    // How many tests niddy would have run, of the suite.
+    const ran = selected === 'all' ? baseline.tests : selected.size;
 
     // 5. The verdict.
     const selectsNothing = selected !== 'all' && selected.size === 0 && answer.files.length === 0;
@@ -181,6 +194,8 @@ try {
       ...verdict,
       caught: full.failed,
       selected: selected === 'all' ? 'all' : `${plural(answer.tests.length, 'test')}, ${plural(answer.files.length, 'whole file')}`,
+      ran,
+      of: baseline.tests,
       runAll: answer.runAll.map((r) => r.rule),
       seconds: Math.round((Date.now() - started) / 1000),
     });
@@ -199,19 +214,22 @@ try {
 }
 
 const counted = results.filter((r) => r.result === 'selected' || r.result === 'missed');
+// Caught by a selection narrower than the suite: the faults that show selection skipping tests safely.
+const narrowed = results.filter((r) => r.result === 'selected' && r.ran < r.of);
+const median = (xs) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)] : 0);
 const missed = results.filter((r) => r.result === 'missed');
 const stale = results.filter((r) => r.result === "doesn't apply");
 const cell = (s) => String(s).replace(/\|/g, '\\|');
 const table = [
-  '| Fault | Area | What it breaks | Tests that caught it | niddy selected | Result |',
+  '| Fault | Area | What it breaks | Tests that caught it | niddy would run | Result |',
   '|---|---|---|---|---|---|',
   ...results.map(
     (r) =>
-      `| ${r.name} | ${r.area} | ${cell(r.what)} | ${r.caught.length} | ${r.selected === null ? '–' : r.selected === 'all' ? `everything (${r.runAll.join(', ')})` : r.selected} | ${r.result} |`,
+      `| ${r.name} | ${r.area} | ${cell(r.what)} | ${r.caught.length} | ${r.selected === null ? '–' : r.selected === 'all' ? `all ${r.of}: everything (${[...new Set(r.runAll)].join(', ')})` : `${r.ran} of ${r.of} (${r.selected})`} | ${r.result === 'undetectable' ? 'undetectable: no test fails' : r.result} |`,
   ),
 ].join('\n');
 const summary = [
-  `${counted.length - missed.length} of ${counted.length} counted faults had every test that caught them selected. ${results.length - counted.length} weren't counted: ${results.filter((r) => r.result === 'undetectable').length} undetectable (no test fails), ${results.filter((r) => r.result === 'caught by the build').length} caught by the build, ${results.filter((r) => r.result === 'caught at server start').length} caught when the server wouldn't start${stale.length ? `, ${stale.length} whose patch no longer applies` : ''}.`,
+  `${counted.length - missed.length} of ${counted.length} counted faults had every test that caught them selected. ${narrowed.length} of them were caught by a selection narrower than the suite (a median of ${median(narrowed.map((r) => r.ran))} of ${results.find((r) => r.of)?.of ?? '?'} tests); the other ${counted.length - missed.length - narrowed.length} were caught because niddy ran every test. ${results.length - counted.length} weren't counted: ${results.filter((r) => r.result === 'undetectable').length} undetectable (no test fails: gaps in the storefront's suite), ${results.filter((r) => r.result === 'caught by the build').length} caught by the build, ${results.filter((r) => r.result === 'caught at server start').length} caught when the server wouldn't start${stale.length ? `, ${stale.length} whose patch no longer applies` : ''}.`,
   selfCheck === null
     ? 'The harness could not check itself: no fault was caught by a selection smaller than everything.'
     : selfCheck
@@ -224,12 +242,17 @@ fs.mkdirSync(path.join(root, '.niddy', 'faults'), { recursive: true });
 fs.writeFileSync(path.join(root, '.niddy', 'faults', 'results.json'), JSON.stringify({ commit: head, results }, null, 2));
 if (process.argv.includes('--write')) {
   const playwright = JSON.parse(fs.readFileSync(path.join(top, 'node_modules', '@playwright', 'test', 'package.json'), 'utf8')).version;
+  // The storefront ran at HEAD, but the patches came from the working tree: say if they differ.
+  const edited = execFileSync('git', ['status', '--porcelain', '--', faultsDir], { cwd: top, encoding: 'utf8' })
+    .split('\n')
+    .filter((l) => l.trim() && !l.endsWith('RESULTS.md'));
+  const at = `commit ${head.slice(0, 12)}${edited.length ? `, with uncommitted changes to ${edited.length} file(s) in faults/` : ''}`;
   fs.writeFileSync(
     path.join(faultsDir, 'RESULTS.md'),
     `# Fault injection results
 
 Written by \`npm run faults -w apps/shop -- --write\`: each fault in this folder was applied to the
-storefront at commit ${head.slice(0, 12)}, the whole suite ran, and \`niddy select\` picked tests for
+storefront at ${at}, the whole suite ran, and \`niddy select\` picked tests for
 the patch. A fault is safe when every test that failed was selected. Node ${process.versions.node},
 Playwright ${playwright}, ${new Date().toISOString().slice(0, 10)}.
 

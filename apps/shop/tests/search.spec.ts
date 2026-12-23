@@ -15,7 +15,8 @@ test('typing a query narrows the results', async ({ page }) => {
 });
 
 test('every word must match', async ({ page }) => {
-  await page.goto('/search?q=light%20trout');
+  // "rod" alone would also match the surf rod and the spinning reel "for most rods".
+  await page.goto('/search?q=river%20rod');
   await expect(page.locator('#search-results li')).toHaveText(['River rod, 7 ft $79.00']);
 });
 

@@ -2,12 +2,32 @@ name: Fault injection
 
 # Gate B: every test that catches a catalogued fault must be selected. This applies each patch in
 # apps/shop/faults/ to the storefront, runs the whole suite, and checks niddy selected every test
-# that failed. It takes a while, so it runs weekly and on demand rather than on every push.
+# that failed. It takes a while, so it runs weekly, on demand, and on pull requests that change
+# how niddy records or selects, the catalogue, or the storefront tests that catch it, rather than
+# on every push.
 
 on:
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:
+  pull_request:
+    paths:
+      - packages/niddy/bin/niddy.mjs
+      - packages/niddy/src/select.ts
+      - packages/niddy/src/safety.ts
+      - packages/niddy/src/expand.ts
+      - packages/niddy/src/imports.ts
+      - packages/niddy/src/workspace.ts
+      - packages/niddy/src/changed-files.ts
+      - packages/niddy/src/browsers.ts
+      - packages/niddy/src/compatibility.ts
+      - packages/niddy/src/coverage-map.ts
+      - packages/niddy/src/map-coverage.ts
+      - packages/niddy/src/playwright.ts
+      - apps/shop/faults/**
+      - apps/shop/tests/**
+      - apps/shop/scripts/faults.mjs
+      - .github/workflows/faults.yml
 
 jobs:
   faults:
@@ -15,7 +35,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
+      # On a pull request, its own head commit rather than GitHub's merge commit, so the results
+      # name a commit that stays in the history.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*
