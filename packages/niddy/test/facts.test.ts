@@ -103,6 +103,25 @@ describe('facts', () => {
     assert.ok(top.facts.some((f) => f.about?.some((a) => a.includes('/api/page #2'))), top.facts.map((f) => f.text).join(' | '));
   });
 
+  test("what a click did doesn't lead over the click: the reserve answer, not why it said no", () => {
+    // The click sends POST /api/reserve, which says no unless /api/member answered first. One
+    // passing run clicked a moment early but its request still came after the answer, so the
+    // click-before-answer fact is in one passing run the "not reserved" body isn't.
+    const post = (t: number, ok: boolean) => [ev(t, 'request', `request POST ${O}/api/reserve`, { resourceType: 'fetch' }), ev(t + 5, 'response', `response POST ${O}/api/reserve`, { request: `POST ${O}/api/reserve`, resourceType: 'fetch', status: 200, bodyHash: ok ? 'aaaaaaaaaaaaaaaa' : 'bbbbbbbbbbbbbbbb' })];
+    const runs = [
+      ...times(9, (i) => run('passed', [req(1, '/api/member'), res(30 + i, '/api/member'), click(50, 'button "Reserve"'), ...post(52, true)])),
+      run('passed', [req(1, '/api/member'), click(50, 'button "Reserve"'), res(51, '/api/member'), ...post(58, true)]),
+      ...times(6, (i) => run('failed', [req(1, '/api/member'), click(50, 'button "Reserve"'), ...post(52, false), res(70 + i, '/api/member')])),
+    ];
+    const hypotheses = rank(runs);
+    const [top] = hypotheses;
+    // The "not reserved" answer separates the runs perfectly, but it's what the click did.
+    const answer = hypotheses.flatMap((h) => h.facts).find((f) => f.text === 'response POST /api/reserve had body bbbbbbbb');
+    assert.equal(answer?.outcome, true);
+    assert.equal(top.lead.text, 'click button "Reserve" before response GET /api/member');
+    assert.deepEqual([top.failing, top.passing], [{ with: 6, of: 6 }, { with: 1, of: 10 }]);
+  });
+
   test('leftover state: a response body only failing runs got, and the test that ran before', () => {
     const runs = [
       ...times(5, () => run('passed', [req(1, '/api/drafts'), res(9, '/api/drafts', { bodyHash: '0000000011112222' })])),

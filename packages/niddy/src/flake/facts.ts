@@ -28,6 +28,7 @@
 // that happened earlier and separates the runs at least as well.
 
 import type { AlignedEvent, Alignment } from './align.ts';
+import { MIN_EFFECT } from './stats.ts';
 
 export type FactKind = 'environment' | 'order' | 'timing' | 'value' | 'state' | 'presence';
 
@@ -56,7 +57,47 @@ export type Fact = {
    * environment fact's set of values), so its p-value pays for the choice. Absent means 1.
    */
   choices?: number;
+  /**
+   * True when, in most failing runs it's true of, the fact is about what an action did: a request
+   * the page sent after one of the test's actions (in the window the action opened), or its
+   * response. See `actionOutcomes`.
+   */
+  outcome?: boolean;
 };
+
+/**
+ * What each run's actions did, by global name and aligned id: the requests sent in a window an
+ * action opened, so after it, and their responses and failures. A click that asks the server to
+ * reserve gets "not reserved" when it came too early; that answer separates the runs as well as
+ * the early click, often a little better, as a click just in time can still have its request
+ * arrive too late, but it's what the click did, not why.
+ */
+export function actionOutcomes(alignment: Alignment): { names: Set<string>; ids: Set<string> }[] {
+  return alignment.runs.map((run) => {
+    const names = new Set<string>();
+    const ids = new Set<string>();
+    const nameOf = new Map([...globalNames(run.aligned)].map(([name, e]) => [e, name]));
+    // Requests by key, oldest first, with whether each was sent after an action.
+    const sent = new Map<string, boolean[]>();
+    let afterAction = false;
+    for (const e of run.aligned) {
+      if (e.kind === 'action') afterAction = true;
+      else if (e.kind === 'step' && e.key.startsWith('step ')) afterAction = false;
+      let outcome = false;
+      if (e.kind === 'request') {
+        sent.set(e.key, [...(sent.get(e.key) ?? []), afterAction]);
+        outcome = afterAction;
+      } else if ((e.kind === 'response' || e.kind === 'requestfailed') && e.request) {
+        outcome = sent.get(`request ${e.request}`)?.shift() ?? false;
+      }
+      if (outcome) {
+        names.add(nameOf.get(e)!);
+        ids.add(e.id);
+      }
+    }
+    return { names, ids };
+  });
+}
 
 /** Responses to these are the app talking to its server; anything else is a static file. */
 const DATA = new Set(['document', 'fetch', 'xhr', 'eventsource', 'websocket']);
@@ -256,6 +297,14 @@ export function extractFacts(alignment: Alignment): Fact[] {
     if (!run.earlierTestsInWorker.length) add('first in worker', 'state', 'ran first in its worker', 0, i);
   });
 
+  const outcomes = actionOutcomes(alignment);
+  const failingRuns = runs.map((r, i) => (r.outcome === 'failed' ? i : -1)).filter((i) => i >= 0);
+  for (const fact of facts.values()) {
+    const about = fact.about ?? [];
+    const of = failingRuns.filter((i) => fact.runs.has(i));
+    const doneByAction = of.filter((i) => about.some((a) => (a.startsWith('id ') ? outcomes[i].ids.has(a.slice(3)) : outcomes[i].names.has(a))));
+    if (of.length && doneByAction.length * 2 > of.length) fact.outcome = true;
+  }
   return [...facts.values()];
 }
 
@@ -359,8 +408,18 @@ export function groupHypotheses(alignment: Alignment, facts: Fact[], { linked = 
       // in passing runs the best one isn't, or missing from failing runs it's in, so it can't be
       // what made the difference.
       const rank = Math.min(...members.map((m) => leadRank(m.fact)));
-      const best = Math.max(...members.filter((m) => leadRank(m.fact) === rank).map((m) => m.effect));
-      const separatesBest = (m: (typeof members)[number]) => leadRank(m.fact) === rank && m.effect >= best;
+      // What an action did doesn't lead the group over why: when every fact that separates the
+      // runs best is an outcome of an action, a fact that isn't, true of as many failing runs,
+      // is chosen from instead, though a near miss puts it in a passing run or two the outcome
+      // isn't in (the early click whose request still came in time).
+      const ranked = members.filter((m) => leadRank(m.fact) === rank);
+      const topEffect = Math.max(...ranked.map((m) => m.effect));
+      const failingShare = (m: (typeof members)[number]) => share(m.fact.runs, failingRuns);
+      const topFailing = Math.max(...ranked.filter((m) => m.effect >= topEffect).map(failingShare));
+      const causes = ranked.filter((m) => !m.fact.outcome && failingShare(m) >= topFailing);
+      const pool = ranked.filter((m) => m.effect >= topEffect).every((m) => m.fact.outcome) && causes.length ? causes : ranked;
+      const best = Math.max(...pool.map((m) => m.effect));
+      const separatesBest = (m: (typeof members)[number]) => pool.includes(m) && m.effect >= best;
       const first = members.filter(separatesBest).sort((a, b) => when(a.fact) - when(b.fact) || byKind(a, b))[0];
       const sameEvent = (m: (typeof members)[number]) => separatesBest(m) && (m.fact.about ?? []).some((name) => first.fact.about?.includes(name));
       const lead = [first, ...members.filter((m) => m !== first && sameEvent(m))].sort(byKind)[0];
@@ -385,9 +444,15 @@ export function groupHypotheses(alignment: Alignment, facts: Fact[], { linked = 
  * runs at least as well: a later fact can be what an earlier one did, so where the earlier one
  * explains as many failing runs, kind weight alone mustn't put the later one first. `at` is when
  * a hypothesis's earliest fact happened (Infinity for one with no event, which never moves).
+ * Nor does one led by what an action did come before an earlier cause of it.
  */
 function earlierFirst(ranked: { hypothesis: Hypothesis; at: number }[]): Hypothesis[] {
-  const dominates = (j: (typeof ranked)[number], h: (typeof ranked)[number]) => j.at < h.at && j.hypothesis.effect >= h.hypothesis.effect;
+  // What an action did comes after a cause that happened earlier and is true of as many failing
+  // runs, though near misses put that cause in a few more passing runs (see groupHypotheses), as
+  // long as the cause separates the runs well enough to be reported itself.
+  const outcomeAfter = (j: Hypothesis, h: Hypothesis) => !!h.lead.outcome && !j.lead.outcome && j.failing.with >= h.failing.with && j.effect >= MIN_EFFECT;
+  const dominates = (j: (typeof ranked)[number], h: (typeof ranked)[number]) =>
+    j.at < h.at && (j.hypothesis.effect >= h.hypothesis.effect || outcomeAfter(j.hypothesis, h.hypothesis));
   const left = [...ranked];
   const out: Hypothesis[] = [];
   while (left.length) {
