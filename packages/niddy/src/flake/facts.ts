@@ -90,6 +90,51 @@ const median = (values: number[]) => percentile(values, 0.5);
 /** A run's end, from the test's start: its last event or its duration, whichever is later. */
 const endOf = (run: Alignment['runs'][number]) => Math.max(run.durationMs, ...run.aligned.map((e) => e.t));
 
+/**
+ * Events past the end, by global name: what failing runs saw only because they went on longer. A
+ * passing run ends when its last step passes; a failing one waits out its assertion's timeout, and
+ * whatever the app does meanwhile (link prefetches, polling) is in failing runs and missing from
+ * passing ones that had already ended. A run that lacks an event says it didn't happen only if the
+ * run went past where it comes: if it has an event that, in most runs with both, comes after it.
+ * Where most passing runs without an event ended before it, the event is past the end, and a fact
+ * about it (that it happened, what it carried, what it came before) would only say the run failed.
+ * A failing run took every action it took before it got stuck, so only an event after its last
+ * action (or test.step) can be past the end: a click that landed somewhere else never is.
+ */
+export function pastTheEnd(alignment: Alignment): Set<string> {
+  const { runs } = alignment;
+  const named = runs.map((r) => globalNames(r.aligned));
+  const times = named.map((n) => new Map([...n].map(([name, e]) => [name, e.t])));
+  // Each run's names, latest first: the likeliest to come after an event are checked first.
+  const latestFirst = named.map((n) => [...n].sort((a, b) => b[1].t - a[1].t).map(([name]) => name));
+  const passing = runs.map((r, i) => (r.outcome === 'passed' ? i : -1)).filter((i) => i >= 0);
+  const failing = runs.map((r, i) => (r.outcome === 'failed' ? i : -1)).filter((i) => i >= 0);
+  const lastAction = runs.map((r) => Math.max(-Infinity, ...r.aligned.filter((e) => e.kind === 'action' || e.kind === 'step').map((e) => e.t)));
+  const inFailing = new Set(failing.flatMap((i) => [...named[i].keys()]));
+  const past = new Set<string>();
+  for (const name of inFailing) {
+    const lacking = passing.filter((i) => !named[i].has(name));
+    if (!lacking.length) continue;
+    const failingWith = failing.filter((i) => named[i].has(name));
+    if (failingWith.filter((i) => times[i].get(name)! > lastAction[i]).length * 2 <= failingWith.length) continue;
+    const having = runs.map((_, i) => i).filter((i) => named[i].has(name));
+    const comesAfter = (other: string) => {
+      let after = 0;
+      let both = 0;
+      for (const h of having) {
+        const t = times[h].get(other);
+        if (t === undefined) continue;
+        both++;
+        if (t > times[h].get(name)!) after++;
+      }
+      return both > 0 && after * 2 > both;
+    };
+    const ended = lacking.filter((i) => !latestFirst[i].some(comesAfter)).length;
+    if (ended * 2 >= lacking.length) past.add(name);
+  }
+  return past;
+}
+
 /** The facts of every run in an alignment. */
 export function extractFacts(alignment: Alignment): Fact[] {
   const { runs } = alignment;
@@ -105,6 +150,9 @@ export function extractFacts(alignment: Alignment): Fact[] {
   };
   const passing = runs.map((r, i) => (r.outcome === 'passed' ? i : -1)).filter((i) => i >= 0);
   const named = runs.map((r) => globalNames(r.aligned));
+  const past = pastTheEnd(alignment);
+  const nameOf = named.map((n) => new Map([...n].map(([name, e]) => [e, name])));
+  const isPast = (i: number, e: AlignedEvent) => past.has(nameOf[i].get(e)!);
 
   // Presence: every aligned event, and the absence of one most passing runs have, in a run that
   // went on long enough to have it: an event a failing run never reached isn't missing, the run
@@ -112,7 +160,7 @@ export function extractFacts(alignment: Alignment): Fact[] {
   const presentIn = new Map<string, { runs: number[]; t: number[]; window: number | null; key: string }>();
   runs.forEach((run, i) => {
     for (const e of run.aligned) {
-      if (e.kind === 'page' || e.kind === 'step') continue;
+      if (e.kind === 'page' || e.kind === 'step' || isPast(i, e)) continue;
       const entry = presentIn.get(e.id) ?? { runs: [], t: [], window: e.window, key: e.key };
       if (!entry.runs.includes(i)) entry.runs.push(i);
       if (run.outcome === 'passed') entry.t.push(e.t);
@@ -134,8 +182,9 @@ export function extractFacts(alignment: Alignment): Fact[] {
   runs.forEach((run, i) => {
     const actionCounts = new Map<string, number>();
     for (const e of run.aligned) {
+      if (isPast(i, e)) continue;
       if (e.kind === 'response' && DATA.has(e.resourceType ?? '')) {
-        const name = [...named[i]].find(([, x]) => x === e)![0];
+        const name = nameOf[i].get(e)!;
         add(`status ${name} ${e.status}`, 'value', `${describe(name)} was ${e.status}`, e.window, i, [name]);
         if (e.bodyHash) add(`body ${name} ${e.bodyHash}`, 'value', `${describe(name)} had body ${e.bodyHash.slice(0, 8)}`, e.window, i, [name]);
       }
@@ -157,7 +206,7 @@ export function extractFacts(alignment: Alignment): Fact[] {
   const commonNames = new Map<string, boolean>();
   const isCommon = (name: string) => commonNames.get(name) ?? (commonNames.set(name, common(name)), commonNames.get(name)!);
   runs.forEach((run, i) => {
-    const events = [...named[i]].filter(([name, e]) => matters(e) && isCommon(name));
+    const events = [...named[i]].filter(([name, e]) => matters(e) && !past.has(name) && isCommon(name));
     for (let a = 0; a < events.length; a++) {
       for (let b = a + 1; b < events.length; b++) {
         const [[nameA, eA], [nameB, eB]] = nameAOrder(events[a], events[b]);
