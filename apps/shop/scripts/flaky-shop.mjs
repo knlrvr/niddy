@@ -7,6 +7,7 @@
 //   Kind: race | timing | order | state | environment | animation
 //   Test: <the title of the test it makes flaky>
 //   Explanation: <the signature Explain's top hypothesis should have, or `none` for noise>
+//   Also: <another signature of the same cause, which counts as planted too> (optional; one per line)
 //   Repro: <extra flags for niddy flake repro, if it needs any> (optional)
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -30,7 +31,8 @@ export function readFlakes(names = []) {
       const file = path.join(flakesDir, `${name}.patch`);
       const lines = fs.readFileSync(file, 'utf8').split('diff --git')[0].trim().split('\n');
       const field = (key) => lines.find((l) => l.startsWith(`${key}: `))?.slice(key.length + 2) ?? '';
-      return { name, file, what: lines[0], kind: field('Kind'), test: field('Test'), explanation: field('Explanation'), repro: field('Repro').split(' ').filter(Boolean) };
+      const also = lines.filter((l) => l.startsWith('Also: ')).map((l) => l.slice('Also: '.length));
+      return { name, file, what: lines[0], kind: field('Kind'), test: field('Test'), explanation: field('Explanation'), also, repro: field('Repro').split(' ').filter(Boolean) };
     });
   for (const n of names) if (!flakes.some((f) => f.name === n)) throw new Error(`No flake named "${n}" in ${path.relative(process.cwd(), flakesDir)}.`);
   return flakes;

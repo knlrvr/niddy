@@ -22,8 +22,9 @@
 // linked (a slow response, then late hydration, then a late button). So facts true of nearly the
 // same runs are grouped into one hypothesis, and hypotheses, not facts, are what get ranked and
 // tested. A hypothesis is led by the fact in it that happened first in its failing runs (an
-// environment fact before any), since a later one can be what an earlier one did; kind weight,
-// then window, only break ties. Hypotheses are ranked by score, except that none goes above one
+// environment fact before any), since a later one can be what an earlier one did, among those
+// that separate the runs best: an earlier fact true of fewer failing runs, or of some passing ones,
+// doesn't speak for the group. Kind weight, then window, only break ties. Hypotheses are ranked by score, except that none goes above one
 // that happened earlier and separates the runs at least as well.
 
 import type { AlignedEvent, Alignment } from './align.ts';
@@ -303,20 +304,26 @@ export function groupHypotheses(alignment: Alignment, facts: Fact[], { linked = 
         KIND_ORDER.indexOf(a.fact.kind) - KIND_ORDER.indexOf(b.fact.kind) ||
         a.fact.window - b.fact.window ||
         b.score - a.score;
-      // The earliest fact, then, of it and the facts about one of its events (a late response's
-      // timing and its order against a click), the kind that says most.
-      const first = [...members].sort((a, b) => leadRank(a.fact) - leadRank(b.fact) || when(a.fact) - when(b.fact) || byKind(a, b))[0];
-      const sameEvent = (m: (typeof members)[number]) => leadRank(m.fact) === leadRank(first.fact) && (m.fact.about ?? []).some((name) => first.fact.about?.includes(name));
+      // Of the facts of the best rank that separate the runs best, the earliest; then, of it and
+      // those about one of its events (a late response's timing and its order against a click),
+      // the kind that says most. An earlier fact that separates the runs worse doesn't lead: it's
+      // in passing runs the best one isn't, or missing from failing runs it's in, so it can't be
+      // what made the difference.
+      const rank = Math.min(...members.map((m) => leadRank(m.fact)));
+      const best = Math.max(...members.filter((m) => leadRank(m.fact) === rank).map((m) => m.effect));
+      const separatesBest = (m: (typeof members)[number]) => leadRank(m.fact) === rank && m.effect >= best;
+      const first = members.filter(separatesBest).sort((a, b) => when(a.fact) - when(b.fact) || byKind(a, b))[0];
+      const sameEvent = (m: (typeof members)[number]) => separatesBest(m) && (m.fact.about ?? []).some((name) => first.fact.about?.includes(name));
       const lead = [first, ...members.filter((m) => m !== first && sameEvent(m))].sort(byKind)[0];
       const count = (of: number[]) => ({ with: of.filter((i) => lead.fact.runs.has(i)).length, of: of.length });
-      const best = Math.max(...members.map((m) => m.score));
+      const top = Math.max(...members.map((m) => m.score));
       const hypothesis: Hypothesis = {
         lead: lead.fact,
         facts: [lead.fact, ...members.filter((m) => m !== lead).map((m) => m.fact)],
         failing: count(failingRuns),
         passing: count(passingRuns),
         effect: lead.effect,
-        score: best,
+        score: top,
       };
       return { hypothesis, at: leadRank(first.fact) === 1 ? when(first.fact) : Infinity };
     })

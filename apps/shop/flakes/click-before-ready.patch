@@ -2,6 +2,11 @@ The test clicks before the page has the data its click handler needs.
 Kind: order
 Test: reserving a reel confirms the pickup
 Explanation: order: click button "Reserve" before response GET /api/member
+Also: timing: GET /api/member slower than in passing runs
+
+The membership counts as soon as the response is read (a ref, not React state), so the order of
+the click and the response is what decides. A click in the moment it takes to read the response
+can still fail; then the late response separates the runs better, and both name the same race.
 
 diff --git a/apps/shop/src/app/api/member/route.ts b/apps/shop/src/app/api/member/route.ts
 new file mode 100644
@@ -21,23 +26,28 @@ new file mode 100644
 index 0000000..9f45c98
 --- /dev/null
 +++ b/apps/shop/src/components/reserve-button.tsx
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,29 @@
 +'use client';
 +
-+import { useEffect, useState } from 'react';
++import { useEffect, useRef, useState } from 'react';
 +
 +// The button is on the page, enabled, from the first paint, but reserving needs the shopper's
 +// membership, fetched once the page is interactive. A click before that answer does nothing:
-+// the planted flake.
++// the planted flake. The answer goes in a ref, not state, so it counts as soon as it's read,
++// without waiting for a render: on a busy page a render can lag well behind the response.
 +export function ReserveButton() {
-+  const [member, setMember] = useState<{ store: string } | null>(null);
++  const member = useRef<{ store: string } | null>(null);
 +  const [status, setStatus] = useState('');
 +  useEffect(() => {
-+    void fetch('/api/member').then((r) => r.json()).then(setMember);
++    void fetch('/api/member')
++      .then((r) => r.json())
++      .then((m: { store: string }) => {
++        member.current = m;
++      });
 +  }, []);
 +  return (
 +    <>
-+      <button type="button" onClick={() => member && setStatus(`Reserved for pickup in ${member.store}`)}>
++      <button type="button" onClick={() => member.current && setStatus(`Reserved for pickup in ${member.current.store}`)}>
 +        Reserve
 +      </button>
 +      <p id="reserve-status" role="status">
