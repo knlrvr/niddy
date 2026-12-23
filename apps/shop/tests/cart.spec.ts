@@ -1,6 +1,6 @@
 import { test, expect } from 'niddy/playwright';
 import type { BrowserContext, Page } from '@playwright/test';
-import { addToCartFrom, seedCart, spoon, surfRod } from './helpers';
+import { addToCartFrom, braid, seedCart, spoon, surfRod } from './helpers';
 
 test('add to cart updates the header badge', async ({ page }) => {
   await page.goto('/p/river-rod-7');
@@ -9,13 +9,14 @@ test('add to cart updates the header badge', async ({ page }) => {
   await expect(page.locator('#cart-count')).toHaveText('(1)');
 });
 
-test('the quantity stepper adds three at once', async ({ page }) => {
+test('the quantity stepper stays between 1 and 9', async ({ page }) => {
   await page.goto('/p/silver-spoon');
-  await page.click('#qty-up');
-  await page.click('#qty-up');
-  await expect(page.locator('#qty')).toHaveText('3');
+  await page.click('#qty-down');
+  await expect(page.locator('#qty')).toHaveText('1');
+  for (let i = 0; i < 9; i++) await page.click('#qty-up');
+  await expect(page.locator('#qty')).toHaveText('9');
   await page.click('#add-to-cart');
-  await expect(page.locator('#cart-count')).toHaveText('(3)');
+  await expect(page.locator('#cart-count')).toHaveText('(9)');
 });
 
 test('cart totals ship free over $100', async ({ page }) => {
@@ -27,9 +28,12 @@ test('cart totals ship free over $100', async ({ page }) => {
 });
 
 test('removing the last line empties the cart', async ({ page }) => {
-  await seedCart(page, [{ ...spoon, qty: 2 }]);
+  await seedCart(page, [{ ...spoon, qty: 2 }, { ...braid, qty: 1 }]);
   await page.goto('/cart');
   await expect(page.locator('#shipping')).toHaveText('$8.50');
+  // The line clicked goes, not another.
+  await page.click('[aria-label="Remove Braided line, 20 lb"]');
+  await expect(page.locator('#subtotal')).toHaveText('$12.00');
   await page.click('[aria-label="Remove Silver spoon"]');
   await expect(page.locator('#cart-empty')).toBeVisible();
 });

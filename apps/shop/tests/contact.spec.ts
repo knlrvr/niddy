@@ -15,7 +15,8 @@ test('a complete message is sent', async ({ page }) => {
   await page.click('#foot-contact');
   await page.fill('#contact-email', 'rae@example.com');
   await page.selectOption('#contact-topic', 'gear');
-  await page.fill('#contact-message', 'Which reel suits a 7 ft rod?');
+  // 16 characters: over the 10 the form asks for.
+  await page.fill('#contact-message', 'Which reel fits?');
   await page.click('#contact button[type=submit]');
   await expect(page.locator('#contact-sent')).toBeVisible();
 });

@@ -7,7 +7,8 @@ test('the deals countdown counts to the end of the sale', async ({ page }) => {
 });
 
 test('after the sale the countdown says it ended', async ({ page }) => {
-  await page.clock.setFixedTime(new Date('2027-02-01T00:00:00Z'));
+  // Half an hour after the sale ended.
+  await page.clock.setFixedTime(new Date('2027-01-01T05:30:00Z'));
   await page.goto('/deals');
   await expect(page.locator('#deal-countdown')).toHaveText('Deals end in Ended');
 });

@@ -10,7 +10,8 @@ test.describe.serial('a return, start to finish', () => {
     await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
     await page.goto('/returns');
     await page.fill('#return-order', 'A1077');
-    await page.fill('#return-delivered', '2026-12-04');
+    // 20 days before: inside the 30-day window.
+    await page.fill('#return-delivered', '2026-11-20');
     await page.selectOption('#return-reason', 'wrong-size');
     await page.click('#return-request button');
     await expect(page.locator('#return-message')).toHaveText(/^Return R\d+ received\.$/);
