@@ -46,6 +46,18 @@ describe('facts', () => {
     assert.equal(rank(runs)[0].lead.text, 'click button "Reserve" before response GET /api/member');
   });
 
+  test('a late response before a click: the order leads its own timing, which is about the same response', () => {
+    // The member answer is slow in failing runs, so the click beats it. Its timing fact starts at
+    // the request, before the click, but both facts are about one late response.
+    const runs = [
+      ...times(6, (i) => run('passed', [req(1, '/api/member'), res(10 + i * 5, '/api/member', { durationMs: 9 + i * 5 }), click(50, 'button "Reserve"')])),
+      ...times(5, (i) => run('failed', [req(1, '/api/member'), click(50, 'button "Reserve"'), res(70 + i * 5, '/api/member', { durationMs: 69 + i * 5 })])),
+    ];
+    const [top] = rank(runs);
+    assert.ok(top.facts.some((f) => f.text === 'GET /api/member slower than in passing runs'), top.facts.map((f) => f.text).join(' | '));
+    assert.equal(top.lead.text, 'click button "Reserve" before response GET /api/member');
+  });
+
   test('a slow response: slower than every passing run, or not back when the run ended', () => {
     const passing = times(6, (i) => run('passed', [req(1, '/api/stock'), res(300 + i * 10, '/api/stock', { durationMs: 300 + i * 10 })]));
     const slow = times(2, () => run('failed', [req(1, '/api/stock'), res(1400, '/api/stock', { durationMs: 1400 })]));
@@ -76,6 +88,33 @@ describe('facts', () => {
     assert.equal(hypotheses.length, 1, hypotheses.map((h) => h.lead.text).join(' | '));
     // Linked facts, true of exactly the same runs, are one hypothesis.
     assert.deepEqual(hypotheses[0].facts.map((f) => f.text).sort(), ['ran after test saves-a-draft in the same worker', 'response GET /api/drafts had body aaaaaaaa'].sort());
+    assert.equal(hypotheses[0].lead.text, 'response GET /api/drafts had body aaaaaaaa');
+  });
+
+  test('linked facts: the earliest leads, not the higher-weighted kind that came after it', () => {
+    // Failing runs get a leftover draft at 40 ms, then wait out the assertion, so a later
+    // prefetch is a little slower in every one of them. Both facts are true of exactly the same
+    // runs; the prefetch's timing is what the failure did, not what caused it.
+    const runs = [
+      ...times(6, () => run('passed', [req(1, '/api/drafts'), res(40, '/api/drafts', { bodyHash: '0000000011112222' }), req(60, '/contact?_rsc'), res(63, '/contact?_rsc', { durationMs: 3 })])),
+      ...times(5, () => run('failed', [req(1, '/api/drafts'), res(40, '/api/drafts', { bodyHash: 'aaaaaaaa11112222' }), req(60, '/contact?_rsc'), res(66, '/contact?_rsc', { durationMs: 6 })], { durationMs: 1000 })),
+    ];
+    const [top] = rank(runs);
+    assert.deepEqual(top.facts.map((f) => f.text).sort(), ['GET /contact?_rsc slower than in passing runs', 'response GET /api/drafts had body aaaaaaaa'].sort());
+    assert.equal(top.lead.text, 'response GET /api/drafts had body aaaaaaaa');
+  });
+
+  test("a later fact that separates the runs less well can't rank above an earlier one, whatever its kind", () => {
+    // Every failing run gets the leftover draft at 40 ms; 17 of 20 also get a slightly slow
+    // prefetch at 60 ms. Timing weighs more than a value, but the prefetch is later and true of
+    // fewer failing runs, so it can't be what explains them.
+    const runs = [
+      ...times(10, () => run('passed', [req(1, '/api/drafts'), res(40, '/api/drafts', { bodyHash: '0000000011112222' }), req(60, '/cart?_rsc'), res(63, '/cart?_rsc', { durationMs: 3 })])),
+      ...times(20, (i) => run('failed', [req(1, '/api/drafts'), res(40, '/api/drafts', { bodyHash: 'aaaaaaaa11112222' }), req(60, '/cart?_rsc'), res(i < 17 ? 66 : 62, '/cart?_rsc', { durationMs: i < 17 ? 6 : 2 })], { durationMs: 1000 })),
+    ];
+    const hypotheses = rank(runs);
+    const score = (text: string) => hypotheses.find((h) => h.lead.text === text)?.score ?? NaN;
+    assert.ok(score('GET /cart?_rsc slower than in passing runs') > score('response GET /api/drafts had body aaaaaaaa'), 'the prefetch outscores the body on kind weight alone');
     assert.equal(hypotheses[0].lead.text, 'response GET /api/drafts had body aaaaaaaa');
   });
 

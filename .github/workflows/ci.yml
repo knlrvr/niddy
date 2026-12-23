@@ -51,6 +51,13 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: '1'
 
+      # About three minutes, so on one Node version only.
+      - name: Explain on the planted flakes (fails if any is told the wrong cause as strong, or the noise test gets an explanation)
+        if: matrix.node == 'lts/*'
+        run: npm run explain:check -w apps/shop
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+
       # The coverage lab is left out: two of its tests are incomplete by design. Its check scans
       # its records for source code itself. Each app saves a map first, so the doctor's privacy
       # check covers maps as well as records.

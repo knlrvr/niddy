@@ -25,7 +25,7 @@ npm test -w apps/shop             # build, run the suite, check every recording 
 npm run swatch -w apps/shop       # after the suite: rewrite the site's swatch from this run
 npm run faults -w apps/shop       # inject each fault in faults/ and check selection picks the tests that catch it
 npm run flakes -w apps/shop       # build the flaky storefront and check each planted flake both passes and fails
-npm run explain:check -w apps/shop  # reproduce and explain each planted flake: 5 of 6 explained as planted, the noise test not at all
+npm run explain:check -w apps/shop  # reproduce and explain each planted flake: 5 of 6 explained as planted, none wrongly at strong, the noise test not at all
 ```
 
 `scripts/check.mjs` fails unless every attempt in Playwright's report has a complete recording with at least one source file, and every test in `tests/expected.json` ran exactly the files listed there. The expected answers cover browser code only: server components and `src/lib/catalog.ts` never reach the browser.
@@ -60,7 +60,7 @@ Explain needs flaky tests whose cause is known. `flakes/` holds six, as patches 
 
 `scripts/flakes.mjs` builds the flaky storefront in a throwaway clone at HEAD (`scripts/flaky-shop.mjs`) and runs `tests/flaky` 20 times (`--repeat N`) with `playwright.flaky.config.ts`: two workers, every test in parallel, no retries, event recording on. Every planted test must both pass and fail, and a test that isn't planted must always pass. `--write` keeps the table in [`flakes/RESULTS.md`](flakes/RESULTS.md); `--keep <dir>` leaves the clone with its records and event recordings. The latest run failed the planted tests 1 to 11 times in 20; the animation flake varies most from run to run (1 in 20 there, 9 in an earlier run).
 
-`scripts/explain-check.mjs` validates Explain on them. It builds the flaky storefront with the working tree's niddy, committed or not, reruns each planted test with `niddy flake repro` until it has 10 passing and 10 failing runs, and explains it. At least 5 of the 6 planted flakes must have the expected signature first, labelled strong, and the noise test must get no explanation, nothing at suggestive or above. `--write` keeps the table in [`flakes/EXPLAINED.md`](flakes/EXPLAINED.md).
+`scripts/explain-check.mjs` validates Explain on them. It builds the flaky storefront with the working tree's niddy, committed or not, reruns each planted test with `niddy flake repro` until it has 10 passing and 10 failing runs, and explains it. At least 5 of the 6 planted flakes must have the expected signature first, labelled strong; none may lead with any other explanation labelled strong (naming only some of the planted time zones is incomplete, not wrong); and the noise test must get no explanation, nothing at suggestive or above. CI runs it on every push and pull request. `--write` keeps the table in [`flakes/EXPLAINED.md`](flakes/EXPLAINED.md).
 
 ## Overhead
 

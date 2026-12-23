@@ -255,7 +255,7 @@ Lines the runs up step by step (a window opens at each action and each `test.ste
 | State | ran after test … in the same worker |
 | Presence | no response GET /api/session |
 
-Facts true of nearly the same runs are grouped, and the groups are ranked by how much more common they are in failing runs. **Environments come first**: if failures cluster on one time zone, runner or build, that leads, above any fact about the app.
+Facts true of nearly the same runs are grouped, and the groups are ranked by how much more common they are in failing runs. A group is led by the fact that happened first in its failing runs, since a later one can be a consequence of it: a test waiting out a timeout makes later requests look slow. For the same reason, no group ranks above one that happened earlier and separates the runs at least as well. **Environments come first**: if failures cluster on one time zone, runner or build, that leads, above any fact about the app.
 
 ```
 Environment: worker slot varied, and no value of them tells failing runs from passing ones.
@@ -264,7 +264,7 @@ Most likely explanation (strong): click button "Reserve" before response GET /ap
 Evidence: 15 of 15 failing runs, 0 of 15 passing runs. q = 4.9e-7; holds in 2 of 2 batches.
 ```
 
-With hundreds of candidate facts, some look telling by chance. So each group gets a one-sided Fisher's exact test, the test's groups a Benjamini–Hochberg correction, and a label:
+With hundreds of candidate facts, some look telling by chance. So each group gets a one-sided Fisher's exact test, the test's groups a Benjamini–Hochberg correction (environment groups among themselves, the rest among themselves), and a label:
 
 | Label | When |
 |---|---|
@@ -478,7 +478,7 @@ To remove everything the action saved, delete the `niddy-data` branch. The ledge
 
 - Validated on six flakes planted in one storefront, plus a test that fails at random (`npm run explain:check -w apps/shop`), not yet on real flaky tests and the commits that fixed them.
 - It can only compare what varied in its runs. `flake repro` on one machine varies the worker and whatever the tests set, so a flake tied to one CI runner shows up only in runs from more than one.
-- Environment facts pick the values failures cluster on after seeing them, which flatters their p-values somewhat. Requiring at least 3 runs per value limits that.
+- Environment facts pick the values failures cluster on after seeing them, so each one's p-value is multiplied by the number of value sets it was picked from, and a value needs at least 3 runs. That's conservative: an environment with many values needs more runs to reach a label.
 - `flake repro` throttles a page the test opens later (a popup) once Playwright reports it, so that page's first request can go unthrottled.
 - `flake verify` only delays responses. On the planted flakes it supports the race and slow-response explanations, says "not supported" for the early click (its control already fails 26 times in 30), and can't act on a time zone or a misplaced click.
 - Event recording covers the test's own context and its top frame. `test.step` is seen only on niddy's own `test`, not one made with `mergeTests()`. Accessibility snapshots aren't recorded.

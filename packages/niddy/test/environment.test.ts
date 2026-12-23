@@ -46,6 +46,35 @@ describe('environment', () => {
     assert.deepEqual(environmentFacts(alignRuns(unique)).map((f) => f.text), []);
   });
 
+  test('values picked after seeing the outcomes pay for the picking: a lopsided worker slot among four is no finding', () => {
+    // 7 of 10 failing runs and 2 of 10 passing ones were in slot 0. Tested as if slot 0 had been
+    // named beforehand, p ≈ 0.01; but niddy chose it from 14 possible sets of the 4 slots.
+    const slots = (outcome: FlakeRun['outcome'], counts: number[]) => counts.flatMap((k, slot) => Array.from({ length: k }, () => run(outcome, { node: 'v22' }, { parallelIndex: slot })));
+    const runs = [...slots('failed', [7, 1, 1, 1]), ...slots('passed', [2, 3, 3, 2])];
+    const alignment = alignRuns(runs);
+    const [slot] = assess(alignment, groupHypotheses(alignment, environmentFacts(alignment)));
+    assert.equal(slot.lead.text, 'worker slot is 0');
+    assert.deepEqual([slot.failing, slot.passing], [{ with: 7, of: 10 }, { with: 2, of: 10 }]);
+    assert.ok(slot.p > 0.05, `p = ${slot.p}`);
+    assert.equal(slot.confidence, 'not enough evidence');
+  });
+
+  test('a real time zone flake at the minimum of runs stays strong, however many app-level candidates there are', () => {
+    // Five zones, ten runs a side; every run also has its own scatter of 400 requests, so there
+    // are hundreds of app-level hypotheses. Environments are their own family of tests.
+    let seed = 7;
+    const random = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+    const scatter = () => Array.from({ length: 400 }, (_, k) => k).filter(() => random() < 0.5).map((k) => ev(2 + k, 'request', `request GET ${O}/x${k}`, { resourceType: 'fetch' }));
+    const zoned = (zone: string, k: number, outcome: FlakeRun['outcome']) => Array.from({ length: k }, () => run(outcome, { browserTimeZone: zone }, { events: [...events, ...scatter()] }));
+    const runs = [...zoned('America/Los_Angeles', 5, 'failed'), ...zoned('America/New_York', 5, 'failed'), ...zoned('UTC', 4, 'passed'), ...zoned('Europe/Berlin', 3, 'passed'), ...zoned('Asia/Tokyo', 3, 'passed')];
+    const alignment = alignRuns(runs);
+    const assessed = assess(alignment, groupHypotheses(alignment, [...environmentFacts(alignment), ...extractFacts(alignment)]));
+    assert.ok(assessed.length > 300, `${assessed.length} hypotheses`);
+    const zone = assessed.find((h) => h.lead.kind === 'environment')!;
+    assert.equal(zone.lead.text, 'browser time zone is America/Los_Angeles or America/New_York');
+    assert.equal(zone.confidence, 'strong', zone.missing.join('; '));
+  });
+
   test('an even spread is no environment hypothesis worth leading', () => {
     const runs = [...zones('UTC', 6, 'failed'), ...zones('UTC', 6, 'passed'), ...zones('Asia/Tokyo', 6, 'failed'), ...zones('Asia/Tokyo', 5, 'passed')];
     const alignment = alignRuns(runs);
