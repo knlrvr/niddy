@@ -304,6 +304,20 @@ let expandModule;
 /** The suite as Playwright listed it for expansion, for its rootDir when running. */
 let lastListing;
 
+/**
+ * Stops with a message when the installed Playwright is older than niddy supports: a selection's
+ * run and a flake's batches need --test-list, and a flake's batches need event recording and
+ * stress that work (src/playwright-version.ts). A whole-suite run needs none of that, so shadow
+ * mode and a run-everything fallback still work.
+ */
+async function refuseOldPlaywright(command) {
+  const { playwrightProblem } = await import('../src/playwright-version.ts');
+  const problem = playwrightProblem(process.cwd());
+  if (!problem) return;
+  console.error(`niddy ${command}: ${problem}`);
+  process.exit(1);
+}
+
 /** Runs `playwright test` in this directory with the given arguments, showing its output, and gives its exit code. */
 function playwright(extra) {
   let cli;
@@ -336,6 +350,7 @@ async function runSelection(selection, found, plan) {
     console.log('niddy select: nothing to run.');
     return 0;
   }
+  await refuseOldPlaywright('select --run');
   const { testList, afterRunMismatches } = await import('../src/run.ts');
   const { runNameFromEnv } = await import('../src/global-setup.ts');
   const dir = path.resolve(flag('dir', '.niddy'));
@@ -703,6 +718,7 @@ async function audit() {
  * new), a test-list file for it (its whole file with --whole-file), and Playwright's CLI.
  */
 async function flakeTest(command, query) {
+  await refuseOldPlaywright(`flake ${command}`);
   const repro = await import('../src/flake/repro.ts');
   const { listProject } = await import('../src/doctor.ts');
   const config = flag('playwright-config');

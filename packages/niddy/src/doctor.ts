@@ -12,6 +12,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DoctorListing, DoctorProject, DoctorTest } from './doctor-reporter.ts';
+import { installedVersion } from './fingerprint.ts';
+import { minimumPlaywright, playwrightProblem } from './playwright-version.ts';
 import { scanForSource } from './privacy.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -111,6 +113,11 @@ export function diagnose(listing: DoctorListing, cwd: string, run: string): Diag
   const maps: Line[] = [];
   const results: Line[] = [];
   const rel = (p: string) => path.relative(cwd, p) || '.';
+
+  // Playwright itself: --test-list, event recording and repro's stress need the floor.
+  const tooOld = playwrightProblem(cwd);
+  if (tooOld) setup.push({ level: 'fail', text: tooOld });
+  else setup.push({ level: 'ok', text: `@playwright/test ${installedVersion(cwd, '@playwright/test')} is ${minimumPlaywright()} or later` });
 
   // Spec files that bypass niddy's test.
   const files = [...new Set(listing.tests.map((t) => t.file))].sort();
