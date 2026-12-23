@@ -1,0 +1,85 @@
+name: Release
+
+# Publishes niddy to npm when a version tag (v0.3.0) is pushed, with a provenance attestation that
+# ties the package to this workflow run and the tagged commit, then creates the GitHub release.
+#
+# It refuses to publish unless the tag names packages/niddy's version, the tagged commit is on
+# main (so CI has already run the suites on it), and CHANGELOG.md has a section for the version,
+# which becomes the release notes. To release:
+#
+#   1. On a branch, set the version in packages/niddy/package.json (npm version <x.y.z> --no-git-tag-version -w packages/niddy)
+#      and turn CHANGELOG.md's "Unreleased" heading into "<x.y.z> (<date>)". Merge it.
+#   2. git tag -a v<x.y.z> -m "niddy <x.y.z>" <the merge commit> && git push origin v<x.y.z>
+#
+# npm authenticates this workflow by trusted publishing (OpenID Connect), not a stored token: the
+# package's settings on npmjs.com name this repository and release.yml as its trusted publisher.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # the GitHub release
+      id-token: write # trusted publishing and the provenance attestation
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install --global npm@^11.5.1
+
+      - name: Check the tag, the branch and the changelog
+        id: release
+        run: |
+          version=$(node -p "require('./packages/niddy/package.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but packages/niddy/package.json is version $version."
+            exit 1
+          fi
+          git fetch --quiet origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME isn't on main. Tag a commit on main, where CI has run."
+            exit 1
+          fi
+          # The version's section: from its heading to the next.
+          awk -v v="$version" '$0 ~ "^## " { inside = ($2 == v) } inside && $0 !~ "^## " { print }' packages/niddy/CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::packages/niddy/CHANGELOG.md has no section for $version."
+            exit 1
+          fi
+          if npm view "niddy@$version" version >/dev/null 2>&1; then
+            echo "::error::niddy $version is already on npm."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run unit
+      - run: npm run build
+
+      - name: What the package will hold
+        run: npm pack --dry-run -w packages/niddy
+
+      - name: Publish to npm, with provenance
+        run: npm publish -w packages/niddy --access public --provenance
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "niddy ${{ steps.release.outputs.version }}" --notes-file "$RUNNER_TEMP/notes.md"
