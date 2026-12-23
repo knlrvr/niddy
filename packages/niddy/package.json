@@ -44,7 +44,7 @@
     "source-map-js": "^1.2.1"
   },
   "peerDependencies": {
-    "@playwright/test": ">=1.49.0"
+    "@playwright/test": ">=1.61.0"
   },
   "scripts": {
     "build": "node scripts/build.mjs",

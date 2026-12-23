@@ -10,7 +10,7 @@
   <a href="https://www.npmjs.com/package/niddy"><img src="https://img.shields.io/npm/v/niddy?color=e0622f" alt="npm version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/node-%E2%89%A522.18-brightgreen" alt="Node 22.18 or later">
-  <img src="https://img.shields.io/badge/playwright-%E2%89%A51.49-2EAD33" alt="Playwright 1.49 or later">
+  <img src="https://img.shields.io/badge/playwright-%E2%89%A51.61-2EAD33" alt="Playwright 1.61 or later">
 </p>
 
 ---
@@ -41,7 +41,7 @@ No hosted service, no account. Everything lives in your repository and your CI.
 
 ## Quickstart
 
-You need Node 22.18 or later, `@playwright/test` 1.49 or later with tests running in Chromium, and a build that writes source maps.
+You need Node 22.18 or later, `@playwright/test` 1.61 or later with tests running in Chromium, and a build that writes source maps.
 
 ```sh
 npm install -D niddy
@@ -451,6 +451,7 @@ To remove everything the action saved, delete the `niddy-data` branch. The ledge
 
 **Recording**
 
+- Playwright 1.61 or later. On 1.56 event recording never hears from the page, and through 1.60 `flake repro --latency` leaves most requests without the latency; CI runs the suites at 1.61 on Node 22 to keep that floor true. `niddy doctor` names an older Playwright, and `select --run` and `flake repro` refuse to run on one, though a whole-suite run still works.
 - Chromium only: coverage comes from the Chrome DevTools Protocol. niddy turns off Chrome's RenderDocument feature during tests, because it discards a page's coverage on navigation.
 - Browser code only. Next.js server components never reach the browser, so they're never in a record.
 - Coverage is per function: if a minifier inlines a small module into a function that ran, the module counts as run.
@@ -460,7 +461,7 @@ To remove everything the action saved, delete the `niddy-data` branch. The ledge
 
 **Selection**
 
-- `select --run` uses Playwright's `--test-list`, as in Playwright 1.66. A test whose title holds `›`, a line break, or leading or trailing spaces can't be listed, so its whole file runs.
+- `select --run` and `flake repro` use Playwright's `--test-list`. A test whose title holds `›`, a line break, or leading or trailing spaces can't be listed, so its whole file runs.
 - A file the map doesn't know selects through its importers only if every chain of importers reaches a known file or a test. Otherwise, or if Playwright can't list the suite, everything runs.
 - Browser branches, hooks, serial mode and worker fixtures are found by scanning source text, so one written another way (a feature test on an engine-only API, a fixture from a package) isn't seen. The import scan follows relative imports and tsconfig `paths`, not imports between monorepo packages.
 - Server code is found by location (route handlers, middleware, `api/`, `server/`, `*.server.*`, unknown Next.js app router files) and by `'use server'`, `server-only` and `getServerSideProps`. A module both sides run is looked up by its browser coverage only.

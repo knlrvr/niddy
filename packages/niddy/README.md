@@ -10,7 +10,7 @@
   <a href="https://www.npmjs.com/package/niddy"><img src="https://img.shields.io/npm/v/niddy?color=e0622f" alt="npm version"></a>
   <a href="https://github.com/knlrvr/niddy/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/node-%E2%89%A522.18-brightgreen" alt="Node 22.18 or later">
-  <img src="https://img.shields.io/badge/playwright-%E2%89%A51.49-2EAD33" alt="Playwright 1.49 or later">
+  <img src="https://img.shields.io/badge/playwright-%E2%89%A51.61-2EAD33" alt="Playwright 1.61 or later">
 </p>
 
 ---
@@ -28,7 +28,7 @@ No hosted service, no account. Everything lives in your repository and your CI.
 ## Requirements
 
 - Node 22.18 or later
-- `@playwright/test` 1.49 or later, with tests running in Chromium (the only browser with a coverage API)
+- `@playwright/test` 1.61 or later, with tests running in Chromium (the only browser with a coverage API)
 - A build that writes source maps
 
 ## Quickstart

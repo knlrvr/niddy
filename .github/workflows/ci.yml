@@ -76,3 +76,46 @@ jobs:
             apps/*/playwright-report/
           include-hidden-files: true
           retention-days: 14
+
+  # The oldest Playwright niddy supports (the peer dependency range in packages/niddy), on the
+  # oldest Node: every app is pinned to it, and the suites that use --test-list and event
+  # recording run against it.
+  playwright-floor:
+    name: Playwright floor, Node 22
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+
+      # The checks clone HEAD, so the pinned lockfile is committed here, in the runner only.
+      - name: Pin every package to niddy's oldest supported Playwright
+        run: |
+          node scripts/pin-playwright.mjs
+          npm install --no-audit --no-fund
+          git -c user.name=ci -c user.email=ci@example.com commit -qam "Pin Playwright at niddy's floor"
+          floor=$(node -p "require('./packages/niddy/package.json').peerDependencies['@playwright/test'].replace(/^>=\\s*/, '')")
+          installed=$(node -p "require('playwright-core/package.json').version")
+          echo "Floor $floor, installed $installed"
+          test "$installed" = "$floor"
+          test "$(find node_modules -path '*/playwright-core/package.json' | wc -l)" -eq 1
+
+      - run: npx playwright install --with-deps chromium
+
+      - name: Site suite, map and selective run
+        run: |
+          npm run demo
+          npm run check:map -w apps/site
+          npm run check:run -w apps/site
+
+      - name: Coverage lab, with event recording and flake repro
+        run: npm run lab
+
+      - name: Next.js storefront and its selections
+        run: npm run shop
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
