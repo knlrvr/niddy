@@ -6,7 +6,8 @@
 // event recording's browser time zone and locale, and the worker slot and shard), the values
 // whose share of failing runs exceeds their share of passing runs form one fact: "browser time
 // zone is America/New_York or America/Los_Angeles". It's ranked, grouped and tested like any
-// other fact (facts.ts, stats.ts), and an environment hypothesis that holds up leads the list.
+// other fact (facts.ts, stats.ts), and an environment hypothesis that holds up leads the list
+// unless an app hypothesis separates the runs better (explain.ts).
 //
 // Choosing the values after seeing the outcomes flatters the Fisher test, so a value counts only
 // with at least 3 runs, a key with more distinct values than half the runs (a start time, a

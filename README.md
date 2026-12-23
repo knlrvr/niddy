@@ -265,7 +265,7 @@ Lines the runs up step by step (a window opens at each action and each `test.ste
 | State | ran after test … in the same worker |
 | Presence | no response GET /api/session |
 
-Facts true of nearly the same runs are grouped, and the groups are ranked by how much more common they are in failing runs. A group is led by the fact that happened first in its failing runs, since a later one can be a consequence of it: a test waiting out a timeout makes later requests look slow. For the same reason, no group ranks above one that happened earlier and separates the runs at least as well. **Environments come first**: if failures cluster on one time zone, runner or build, that leads, above any fact about the app.
+Facts true of nearly the same runs are grouped, and the groups are ranked by how much more common they are in failing runs. A group is led by the fact that happened first in its failing runs, since a later one can be a consequence of it: a test waiting out a timeout makes later requests look slow. For the same reason, no group ranks above one that happened earlier and separates the runs at least as well. **Environments come first**: if failures cluster on one time zone, runner or build, that leads, above any fact about the app, unless an app fact separates failing from passing runs better. A real environment cause separates them at least as well as anything it leads to, so this only keeps a partial correlate, such as a worker slot chance favoured, from outranking a better answer.
 
 ```
 Environment: worker slot varied, and no value of them tells failing runs from passing ones.
