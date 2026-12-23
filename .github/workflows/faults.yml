@@ -13,6 +13,7 @@ on:
   pull_request:
     paths:
       - packages/niddy/bin/niddy.mjs
+      - packages/niddy/src/cli.ts
       - packages/niddy/src/select.ts
       - packages/niddy/src/safety.ts
       - packages/niddy/src/expand.ts
