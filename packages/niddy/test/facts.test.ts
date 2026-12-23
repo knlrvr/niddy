@@ -79,6 +79,30 @@ describe('facts', () => {
     for (const h of hypotheses) for (const f of h.facts) assert.ok(!(f.kind === 'order' && f.text.includes('backdrop')), f.text);
   });
 
+  test('past the end: what failing runs saw while waiting out the assertion says nothing', () => {
+    // Every run loads the page and prefetches /faq; a passing run ends as soon as its assertion
+    // passes, often before the second prefetch is back, while a failing run waits out the timeout
+    // and always gets it. Passing runs that ended first are no evidence it didn't happen.
+    const page = [req(1, '/api/page'), res(20, '/api/page'), req(30, '/faq')];
+    const runs = [
+      ...times(4, () => run('passed', [...page, res(40, '/faq', { bodyHash: '1111111111111111' }), req(45, '/faq'), res(50, '/faq', { bodyHash: '2222222222222222' })])),
+      ...times(6, () => run('passed', [...page, res(40, '/faq', { bodyHash: '1111111111111111' }), req(45, '/faq')])),
+      ...times(8, () => run('failed', [...page, res(40, '/faq', { bodyHash: '1111111111111111' }), req(45, '/faq'), res(50, '/faq', { bodyHash: '2222222222222222' })], { durationMs: 1000 })),
+    ];
+    const facts = groupHypotheses(alignRuns(runs), extractFacts(alignRuns(runs))).flatMap((h) => h.facts);
+    assert.deepEqual(facts.filter((f) => f.about?.some((a) => a.includes('response GET http://shop.test/faq #2'))).map((f) => f.text), []);
+  });
+
+  test('not past the end: a response only failing runs got, where passing runs went on past it', () => {
+    const runs = [
+      ...times(6, () => run('passed', [req(1, '/api/page'), res(20, '/api/page'), req(30, '/api/cart'), res(40, '/api/cart')])),
+      ...times(6, () => run('failed', [req(1, '/api/page'), res(20, '/api/page'), req(22, '/api/page'), res(25, '/api/page'), req(30, '/api/cart'), res(40, '/api/cart')], { durationMs: 1000 })),
+    ];
+    const [top] = rank(runs);
+    assert.deepEqual([top.failing, top.passing], [{ with: 6, of: 6 }, { with: 0, of: 6 }]);
+    assert.ok(top.facts.some((f) => f.about?.some((a) => a.includes('/api/page #2'))), top.facts.map((f) => f.text).join(' | '));
+  });
+
   test('leftover state: a response body only failing runs got, and the test that ran before', () => {
     const runs = [
       ...times(5, () => run('passed', [req(1, '/api/drafts'), res(9, '/api/drafts', { bodyHash: '0000000011112222' })])),
