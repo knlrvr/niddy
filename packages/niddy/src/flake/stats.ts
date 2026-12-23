@@ -5,8 +5,11 @@
 //
 //   - a one-sided Fisher's exact test: how likely is a split at least this lopsided, its lead fact
 //     in this many failing runs, if the fact had nothing to do with failing?
+//   - for an environment fact, whose values were picked after seeing the outcomes, its p-value
+//     times the number of value sets it was picked from;
 //   - a Benjamini–Hochberg correction across the test's hypotheses, so the share of false
-//     findings among those kept stays under 5%;
+//     findings among those kept stays under 5%: environment hypotheses, compared as a step of
+//     their own, are corrected among themselves, and the rest among themselves;
 //   - a minimum effect size: F − P of at least 0.5.
 //
 // Statistics can't fix samples that are biased or not independent: runs of one batch share a
@@ -95,8 +98,20 @@ export function assess(alignment: Alignment, hypotheses: readonly Hypothesis[]):
   const runs = alignment.runs;
   const failingTotal = runs.filter((r) => r.outcome === 'failed').length;
   const passingTotal = runs.length - failingTotal;
-  const ps = hypotheses.map((h) => fisherOneSided(h.failing.with, h.failing.of - h.failing.with, h.passing.with, h.passing.of - h.passing.with));
-  const qs = benjaminiHochberg(ps);
+  // A lead picked from several candidates after seeing the outcomes (an environment fact's
+  // values) pays for the choice, before the correction across hypotheses.
+  const ps = hypotheses.map((h) => Math.min(1, fisherOneSided(h.failing.with, h.failing.of - h.failing.with, h.passing.with, h.passing.of - h.passing.with) * (h.lead.choices ?? 1)));
+  // Environments are compared as a step of their own, before any fact about the app (environment.ts),
+  // so they're their own family: corrected among themselves, not against hundreds of app facts.
+  const qs = new Array<number>(ps.length);
+  const familySize = new Array<number>(ps.length);
+  for (const family of [true, false]) {
+    const members = hypotheses.map((h, k) => (((h.lead.kind === 'environment') === family) ? k : -1)).filter((k) => k >= 0);
+    benjaminiHochberg(members.map((k) => ps[k])).forEach((q, i) => {
+      qs[members[i]] = q;
+      familySize[members[i]] = members.length;
+    });
+  }
   const executions = [...new Set(runs.map((r) => r.execution))];
 
   return hypotheses.map((h, k) => {
@@ -115,7 +130,7 @@ export function assess(alignment: Alignment, hypotheses: readonly Hypothesis[]):
     if (failingTotal < MIN_RUNS_EACH || passingTotal < MIN_RUNS_EACH) missing.push(`at least ${MIN_RUNS_EACH} failing and ${MIN_RUNS_EACH} passing runs (there are ${failingTotal} and ${passingTotal})`);
     if (h.effect < MIN_EFFECT) missing.push(`a difference of at least ${Math.round(MIN_EFFECT * 100)} points between failing and passing runs (it's ${Math.round(h.effect * 100)})`);
     const significant = qs[k] < ALPHA;
-    if (!significant) missing.push(`a split unlikely by chance among ${hypotheses.length} candidates (q = ${qs[k].toPrecision(2)}, needs under ${ALPHA})`);
+    if (!significant) missing.push(`a split unlikely by chance among ${familySize[k]} candidates (q = ${qs[k].toPrecision(2)}, needs under ${ALPHA})`);
     if (holding.length < MIN_EXECUTIONS) missing.push(`holding in ${MIN_EXECUTIONS} separate executions (it holds in ${holding.length})`);
     if (!reproduced) missing.push('reproducing under niddy flake repro');
     const enoughRuns = failingTotal >= MIN_RUNS_EACH && passingTotal >= MIN_RUNS_EACH;

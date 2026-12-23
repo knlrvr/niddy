@@ -9,8 +9,9 @@
 // other fact (facts.ts, stats.ts), and an environment hypothesis that holds up leads the list.
 //
 // Choosing the values after seeing the outcomes flatters the Fisher test, so a value counts only
-// with at least 3 runs, and a key with more distinct values than a fifth of the runs (a start
-// time, a random port) isn't compared at all.
+// with at least 3 runs, a key with more distinct values than half the runs (a start time, a
+// random port) isn't compared at all, and each fact's p-value is multiplied by the number of
+// value sets it was chosen from (a Bonferroni correction for the choice, in stats.ts).
 
 import type { Alignment } from './align.ts';
 import type { Fact } from './facts.ts';
@@ -82,16 +83,19 @@ export function environmentFacts(alignment: Alignment): Fact[] {
   if (!failing || !passing) return [];
   const facts: Fact[] = [];
   for (const { key, label, values } of compareEnvironments(runs)) {
-    if (values.length > Math.max(2, runs.length / 5)) continue;
-    const chosen = values
-      .filter((v) => v.failed + v.passed >= MIN_VALUE_RUNS && v.failed / failing > v.passed / passing)
+    if (values.length > Math.max(2, runs.length / 2)) continue;
+    const eligible = values.filter((v) => v.failed + v.passed >= MIN_VALUE_RUNS);
+    const chosen = eligible
+      .filter((v) => v.failed / failing > v.passed / passing)
       .sort((a, b) => b.failed / (b.failed + b.passed) - a.failed / (a.failed + a.passed) || a.value.localeCompare(b.value));
     if (!chosen.length) continue;
     const set = new Set(chosen.map((v) => v.value));
     const matching = new Set(runs.map((r, i) => (set.has(environmentOf(r).get(key) ?? '') ? i : -1)).filter((i) => i >= 0));
     const names = chosen.map((v) => v.value);
     const text = `${label} is ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`}`;
-    facts.push({ id: `environment ${key}=${[...set].sort().join('|')}`, kind: 'environment', text, window: 0, runs: matching });
+    // The set was chosen from every non-empty proper subset of the eligible values.
+    const choices = Math.max(1, 2 ** eligible.length - 2);
+    facts.push({ id: `environment ${key}=${[...set].sort().join('|')}`, kind: 'environment', text, window: 0, runs: matching, choices });
   }
   return facts;
 }

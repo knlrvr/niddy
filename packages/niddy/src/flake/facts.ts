@@ -21,8 +21,10 @@
 // A fact true of the same runs as another says nothing more, and facts from one run are often
 // linked (a slow response, then late hydration, then a late button). So facts true of nearly the
 // same runs are grouped into one hypothesis, and hypotheses, not facts, are what get ranked and
-// tested. A hypothesis is led by its most telling fact: the kind weighted highest, then the
-// earliest window.
+// tested. A hypothesis is led by the fact in it that happened first in its failing runs (an
+// environment fact before any), since a later one can be what an earlier one did; kind weight,
+// then window, only break ties. Hypotheses are ranked by score, except that none goes above one
+// that happened earlier and separates the runs at least as well.
 
 import type { AlignedEvent, Alignment } from './align.ts';
 
@@ -31,7 +33,7 @@ export type FactKind = 'environment' | 'order' | 'timing' | 'value' | 'state' | 
 /** How much a kind of fact counts. Order and timing are most often causes; presence most often a symptom. */
 export const KIND_WEIGHT: Record<FactKind, number> = { environment: 1, order: 1, timing: 1, value: 0.8, state: 0.8, presence: 0.6 };
 /**
- * Between kinds of the same weight, which leads a hypothesis: where the run ran first (environment.ts),
+ * Between facts at the same time and of the same weight, which leads a hypothesis: where the run ran first (environment.ts),
  * then what the app did, then how the run started.
  */
 const KIND_ORDER: FactKind[] = ['environment', 'order', 'timing', 'value', 'state', 'presence'];
@@ -48,6 +50,11 @@ export type Fact = {
   runs: Set<number>;
   /** The events it's about, by global name (globalNames) or, for presence, `id <aligned id>`: for a report to point at. */
   about?: string[];
+  /**
+   * How many candidate facts this one was picked from after seeing which runs failed (an
+   * environment fact's set of values), so its p-value pays for the choice. Absent means 1.
+   */
+  choices?: number;
 };
 
 /** Responses to these are the app talking to its server; anything else is a static file. */
@@ -208,7 +215,7 @@ function nameAOrder<T>(a: [string, T], b: [string, T]): [[string, T], [string, T
 }
 
 export type Hypothesis = {
-  /** The fact that leads it, by kind weight and then window. */
+  /** The fact that leads it: the one that happened first, then by kind weight and window. */
   lead: Fact;
   /** Every fact in it, lead first. */
   facts: Fact[];
@@ -231,6 +238,37 @@ function similarity(a: Set<number>, b: Set<number>): number {
   let both = 0;
   for (const x of a) if (b.has(x)) both++;
   return both / (a.size + b.size - both || 1);
+}
+
+/**
+ * Which facts may lead a group, before time decides: an environment fact first (where the run
+ * ran comes before anything in it), then a fact about an event, then presence, most often a
+ * symptom, only when nothing else is in the group.
+ */
+const leadRank = (fact: Fact) => (fact.kind === 'environment' ? 0 : fact.kind === 'presence' ? 2 : 1);
+
+/**
+ * When a fact happened: the median, over the failing runs it's true of, of the time of its
+ * earliest event in that run. Facts in a group are true of the same runs, and a later one can be
+ * what an earlier one did, never the other way round, so the earliest leads. A fact with no event
+ * in the run (what the run started with, or an event it lacked) comes after every fact with one.
+ */
+function factTimes(alignment: Alignment, failingRuns: number[]): (fact: Fact) => number {
+  const named = alignment.runs.map((r) => globalNames(r.aligned));
+  const byId = alignment.runs.map((r) => new Map(r.aligned.map((e) => [e.id, e])));
+  const cache = new Map<string, number>();
+  const eventAt = (run: number, name: string) => (name.startsWith('id ') ? byId[run].get(name.slice(3)) : named[run].get(name))?.t;
+  return (fact) => {
+    let t = cache.get(fact.id);
+    if (t !== undefined) return t;
+    const times = failingRuns
+      .filter((i) => fact.runs.has(i))
+      .map((i) => Math.min(...(fact.about ?? []).map((name) => eventAt(i, name) ?? Infinity)))
+      .filter((x) => Number.isFinite(x));
+    t = times.length ? median(times) : Infinity;
+    cache.set(fact.id, t);
+    return t;
+  };
 }
 
 /**
@@ -257,12 +295,22 @@ export function groupHypotheses(alignment: Alignment, facts: Fact[], { linked = 
     if (group) group.members.push(s);
     else groups.push({ members: [s] });
   }
-  return groups
+  const when = factTimes(alignment, failingRuns);
+  const ranked = groups
     .map(({ members }) => {
-      const lead = [...members].sort((a, b) => KIND_WEIGHT[b.fact.kind] - KIND_WEIGHT[a.fact.kind] || KIND_ORDER.indexOf(a.fact.kind) - KIND_ORDER.indexOf(b.fact.kind) || a.fact.window - b.fact.window || b.score - a.score)[0];
+      const byKind = (a: (typeof members)[number], b: (typeof members)[number]) =>
+        KIND_WEIGHT[b.fact.kind] - KIND_WEIGHT[a.fact.kind] ||
+        KIND_ORDER.indexOf(a.fact.kind) - KIND_ORDER.indexOf(b.fact.kind) ||
+        a.fact.window - b.fact.window ||
+        b.score - a.score;
+      // The earliest fact, then, of it and the facts about one of its events (a late response's
+      // timing and its order against a click), the kind that says most.
+      const first = [...members].sort((a, b) => leadRank(a.fact) - leadRank(b.fact) || when(a.fact) - when(b.fact) || byKind(a, b))[0];
+      const sameEvent = (m: (typeof members)[number]) => leadRank(m.fact) === leadRank(first.fact) && (m.fact.about ?? []).some((name) => first.fact.about?.includes(name));
+      const lead = [first, ...members.filter((m) => m !== first && sameEvent(m))].sort(byKind)[0];
       const count = (of: number[]) => ({ with: of.filter((i) => lead.fact.runs.has(i)).length, of: of.length });
       const best = Math.max(...members.map((m) => m.score));
-      return {
+      const hypothesis: Hypothesis = {
         lead: lead.fact,
         facts: [lead.fact, ...members.filter((m) => m !== lead).map((m) => m.fact)],
         failing: count(failingRuns),
@@ -270,6 +318,25 @@ export function groupHypotheses(alignment: Alignment, facts: Fact[], { linked = 
         effect: lead.effect,
         score: best,
       };
+      return { hypothesis, at: leadRank(first.fact) === 1 ? when(first.fact) : Infinity };
     })
-    .sort((a, b) => b.score - a.score || a.lead.window - b.lead.window);
+    .sort((a, b) => b.hypothesis.score - a.hypothesis.score || a.hypothesis.lead.window - b.hypothesis.lead.window);
+  return earlierFirst(ranked);
+}
+
+/**
+ * Hypotheses by score, except that none comes before one that happened earlier and separates the
+ * runs at least as well: a later fact can be what an earlier one did, so where the earlier one
+ * explains as many failing runs, kind weight alone mustn't put the later one first. `at` is when
+ * a hypothesis's earliest fact happened (Infinity for one with no event, which never moves).
+ */
+function earlierFirst(ranked: { hypothesis: Hypothesis; at: number }[]): Hypothesis[] {
+  const dominates = (j: (typeof ranked)[number], h: (typeof ranked)[number]) => j.at < h.at && j.hypothesis.effect >= h.hypothesis.effect;
+  const left = [...ranked];
+  const out: Hypothesis[] = [];
+  while (left.length) {
+    const i = left.findIndex((h) => !left.some((j) => dominates(j, h)));
+    out.push(left.splice(i, 1)[0].hypothesis);
+  }
+  return out;
 }
