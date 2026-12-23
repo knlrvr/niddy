@@ -10,7 +10,9 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChangedFile } from '../src/changed-files.ts';
 import { buildMap, type RunRecord } from '../src/coverage-map.ts';
+import { defaults } from '../src/config.ts';
 import { formatSelection, selectTests } from '../src/select.ts';
+import { Workspace } from '../src/workspace.ts';
 
 const rec = (id: string, file: string, touched: string[], incomplete = false, tags: string[] = []): RunRecord => ({
   schema: 5,
@@ -212,5 +214,83 @@ describe('a file the map knows that server code also imports', () => {
     const s = selectTests(map, [change('modified', 'src/checkout.ts')], undefined, viaRoute);
     assert.deepEqual(s.runAll.map((r) => r.rule), ['server-code']);
     assert.match(s.runAll[0].reason, /imported by src\/app\/api\/pay\/route\.ts/);
+  });
+});
+
+// The shop as apps/web in a monorepo: it depends on @acme/ui (packages/ui) and niddy (packages/niddy);
+// apps/admin is another app.
+describe('selectTests in a monorepo', () => {
+  const pkg = (repoPath: string, name: string, deps: string[] = []) => ({
+    repoPath,
+    path: `../../${repoPath}`.replace('../../apps/web/', '').replace('../../apps/', '../'),
+    text: JSON.stringify({ name, dependencies: Object.fromEntries(deps.map((d) => [d, '*'])) }),
+  });
+  const workspace = new Workspace(
+    [
+      pkg('package.json', 'acme'),
+      pkg('apps/web/package.json', 'web', ['@acme/ui', 'niddy']),
+      pkg('packages/ui/package.json', '@acme/ui'),
+      pkg('packages/niddy/package.json', 'niddy'),
+      pkg('apps/admin/package.json', '@acme/admin', ['@acme/ui']),
+    ],
+    { mapFiles: Object.keys(map.files), importTargets: [], mentions: () => false },
+  );
+  const outside = (status: ChangedFile['status'], repoPath: string): ChangedFile => ({ status, repoPath, path: `../../${repoPath}`.replace('../../apps/', '../') });
+  const options = { scopeOf: (p: string) => workspace.scope(p), importersOf: () => [] };
+
+  test("another app's source, package.json, config and tests add nothing", () => {
+    const changes = ['apps/admin/src/page.tsx', 'apps/admin/package.json', 'apps/admin/playwright.config.ts', 'apps/admin/tests/page.spec.ts'].map((f) => outside('modified', f));
+    const s = selectTests(map, [...changes, change('modified', 'src/home.ts')], undefined, options);
+    assert.deepEqual(s.runAll, []);
+    assert.deepEqual(ids(s), ['loads']);
+    assert.deepEqual(s.files, []);
+    assert.deepEqual(s.ignored.map((i) => i.reason), Array(4).fill("in @acme/admin (apps/admin), a package this project doesn't depend on or reach"));
+  });
+
+  test('a package the project depends on runs everything, with one reason per package', () => {
+    const s = selectTests(map, ['packages/ui/src/button.tsx', 'packages/ui/src/menu.tsx'].map((f) => outside('modified', f)), undefined, options);
+    assert.deepEqual(s.runAll, [
+      {
+        rule: 'workspace-package',
+        reason:
+          "@acme/ui (packages/ui) changed (../../packages/ui/src/button.tsx (modified), ../../packages/ui/src/menu.tsx (modified)): this project depends on it, and a package's code can run in the tests, on the server or in the build, where the map doesn't see it",
+      },
+    ]);
+  });
+
+  test('niddy itself has its own rule, naming three files and counting the rest', () => {
+    const files = ['bin/niddy.mjs', 'src/a.ts', 'src/b.ts', 'src/c.ts', 'test/a.test.ts'].map((f) => outside('modified', `packages/niddy/${f}`));
+    const s = selectTests(map, files, undefined, options);
+    assert.deepEqual(s.runAll.map((r) => r.rule), ['niddy']);
+    assert.match(s.runAll[0].reason, /^niddy itself changed \(\.\.\/\.\.\/packages\/niddy\/bin\/niddy\.mjs \(modified\), .+ and 2 more\): it records the map and picks the tests/);
+  });
+
+  test("docs in a dependency still add nothing, and a runEverything glob still wins in another app", () => {
+    const s = selectTests(map, [outside('modified', 'packages/niddy/README.md'), outside('modified', 'packages/ui/docs/usage.md')], undefined, options);
+    assert.deepEqual(s.runAll, []);
+    const forced = selectTests(map, [outside('modified', 'apps/admin/src/flags.ts')], { ...defaults, runEverything: ['apps/admin/src/flags.ts'] }, options);
+    assert.deepEqual(forced.runAll.map((r) => r.rule), ['config']);
+  });
+
+  test('root files outside every package keep the usual rules', () => {
+    const s = selectTests(map, [outside('modified', '.github/workflows/ci.yml'), outside('modified', 'package-lock.json')], undefined, options);
+    assert.deepEqual(s.runAll.map((r) => r.rule), ['not-in-map', 'dependencies']);
+  });
+
+  test('a file the map knows in a dependency is selected from the map, as before', () => {
+    const known = buildMap([rec('adds', 'tests/cart.spec.ts', ['src/cart.ts', '../../packages/ui/src/button.tsx'])], map.meta);
+    const s = selectTests(known, [outside('modified', 'packages/ui/src/button.tsx')], undefined, options);
+    assert.deepEqual(s.runAll, []);
+    assert.deepEqual(ids(s), ['adds']);
+  });
+
+  test('a file moved from a dependency into another app counts as the dependency', () => {
+    const moved: ChangedFile = { status: 'renamed', path: '../admin/src/button.tsx', repoPath: 'apps/admin/src/button.tsx', oldPath: '../../packages/ui/src/button.tsx', oldRepoPath: 'packages/ui/src/button.tsx' };
+    assert.deepEqual(selectTests(map, [moved], undefined, options).runAll.map((r) => r.rule), ['workspace-package']);
+  });
+
+  test('without workspace information, a file outside the project keeps the usual rules', () => {
+    const s = selectTests(map, [outside('modified', 'apps/admin/src/page.tsx')], undefined, { importersOf: () => [] });
+    assert.deepEqual(s.runAll.map((r) => r.rule), ['not-in-map']);
   });
 });

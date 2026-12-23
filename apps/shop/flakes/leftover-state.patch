@@ -11,8 +11,8 @@ index 0000000..d83d07b
 +++ b/apps/shop/src/app/api/trip-drafts/route.ts
 @@ -0,0 +1,29 @@
 +// Trip drafts, kept in the server's memory per test database: the suite gives each worker its
-+// own (the x-test-db header), as parallel suites often do. DELETE clears one, after 0 to 300 ms,
-+// as a slow database would.
++// own (the x-test-db header), as parallel suites often do. DELETE clears one, but half the time
++// it takes 3 s, as a busy database would: longer than the next test takes to start, on any machine.
 +export const dynamic = 'force-dynamic';
 +
 +const store = globalThis as unknown as { tripDrafts?: Map<string, string[]> };
@@ -35,7 +35,7 @@ index 0000000..d83d07b
 +}
 +
 +export async function DELETE(request: Request) {
-+  await new Promise((resolve) => setTimeout(resolve, Math.random() * 300));
++  await new Promise((resolve) => setTimeout(resolve, Math.random() < 0.5 ? 3000 : 0));
 +  drafts(request).length = 0;
 +  return Response.json({ drafts: [] });
 +}

@@ -5,12 +5,16 @@
 // The scan reads every script, stylesheet and JSON file git knows in the project (tracked, or untracked and
 // not ignored), and finds import, export-from, dynamic import() and require() specifiers, type-only
 // imports included. Relative specifiers are resolved the way bundlers do (extensions, index
-// files, .js written for .ts), and so are the project tsconfig's or jsconfig's `paths`. Package
-// imports are skipped: they're dependencies, which the safety rules cover.
+// files, .js written for .ts), and so are the project tsconfig's or jsconfig's `paths`. A relative
+// import or path that leaves the project (../shared/format.ts) resolves too, if the file is on
+// disk, though files out there aren't scanned for their own imports. Package imports are skipped:
+// they're dependencies, which the safety rules and the workspace (workspace.ts) cover.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { stripComments } from './expand.ts';
+import { mentionsIn } from './workspace.ts';
 
 // JSON is read so test data and config imported from scripts resolve; it imports nothing itself.
 const SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|css|scss|sass|less|json)$/;
@@ -28,7 +32,7 @@ const SPECIFIERS = [
 /** The import specifiers in a file's text. */
 export function specifiers(text: string): string[] {
   // Comments can hold example imports; drop them, keeping line breaks.
-  const code = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
+  const code = stripComments(text);
   const out = new Set<string>();
   for (const re of SPECIFIERS) for (const m of code.matchAll(re)) out.add(m[1]);
   return [...out];
@@ -67,19 +71,35 @@ export class ImportGraph {
   /** By project path: the project paths of the files it imports. */
   private imports = new Map<string, Set<string>>();
   readonly files: Set<string>;
+  /** Files outside the project that project files import. */
+  readonly outside = new Set<string>();
+  /** Every scanned file's text without comments, to look for names in. */
+  private code: string[] = [];
+  private exists: (projectPath: string) => boolean;
 
-  /** `files` maps each project path to its text. */
-  constructor(files: Map<string, string>, aliases: Aliases = []) {
+  /**
+   * `files` maps each project path to its text. `exists` says whether a path outside the project
+   * (../x) is a file, so imports that leave the project resolve.
+   */
+  constructor(files: Map<string, string>, aliases: Aliases = [], exists: (projectPath: string) => boolean = () => false) {
     this.files = new Set(files.keys());
+    this.exists = exists;
     for (const [file, text] of files) {
+      this.code.push(file.endsWith('.json') ? text : stripComments(text));
       if (file.endsWith('.json')) continue;
       for (const spec of specifiers(text)) {
         const target = this.resolve(file, spec, aliases);
         if (!target || target === file) continue;
         this.importers.set(target, (this.importers.get(target) ?? new Set()).add(file));
         this.imports.set(file, (this.imports.get(file) ?? new Set()).add(target));
+        if (target.startsWith('../')) this.outside.add(target);
       }
     }
+  }
+
+  /** True if any scanned file names `needle` as a word, outside comments. */
+  mentions(needle: string): boolean {
+    return this.code.some((c) => c.includes(needle) && mentionsIn(c, needle));
   }
 
   /** The files that import `file` directly, sorted. */
@@ -110,7 +130,7 @@ export class ImportGraph {
       // TypeScript's ESM style: './money.js' names money.ts.
       const js = /\.([cm]?)js(x?)$/.exec(base);
       if (js) tries.push(base.replace(/\.[cm]?jsx?$/, `.${js[1]}ts${js[2]}`));
-      const hit = tries.find((t) => this.files.has(t));
+      const hit = tries.find((t) => this.files.has(t)) ?? (base.startsWith('../') ? tries.find((t) => this.exists(t)) : undefined);
       if (hit) return hit;
     }
     return null;
@@ -130,5 +150,12 @@ export function scanImports(projectDir: string): ImportGraph {
     // A deleted file can still be listed as tracked until it's committed.
     if (fs.existsSync(full)) files.set(file, fs.readFileSync(full, 'utf8'));
   }
-  return new ImportGraph(files, readAliases(projectDir));
+  const exists = (p: string) => {
+    try {
+      return fs.statSync(path.join(projectDir, p)).isFile();
+    } catch {
+      return false;
+    }
+  };
+  return new ImportGraph(files, readAliases(projectDir), exists);
 }

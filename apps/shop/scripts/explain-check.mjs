@@ -13,6 +13,10 @@
 //   node scripts/explain-check.mjs [<flake name>...] [--write] [--keep <dir>]
 //
 // --write writes the table to flakes/EXPLAINED.md; --keep leaves the clone in <dir>/repo.
+//
+// Every attempt is also logged (scripts/attempts-reporter.mjs) to .niddy/explain-check/<flake>.jsonl
+// with its worker slot and error, and each flake's failures are summarized by error and slot, so a
+// failing check says how the runs failed.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -28,6 +32,10 @@ const option = (name) => {
   return i < 0 ? undefined : args.splice(i, 2)[1];
 };
 const keep = option('--keep');
+const attemptsDir = path.join(flakesDir, '..', '.niddy', 'explain-check');
+fs.rmSync(attemptsDir, { recursive: true, force: true });
+fs.mkdirSync(attemptsDir, { recursive: true });
+const reporter = path.join(import.meta.dirname, 'attempts-reporter.mjs');
 const write = args.includes('--write');
 const flakes = readFlakes(args.filter((a) => !a.startsWith('--')));
 
@@ -37,17 +45,18 @@ const rows = withFlakyShop(
     const niddy = path.join(app, '..', '..', 'packages', 'niddy', 'bin', 'niddy.mjs');
     // CI=1: Playwright starts its own server rather than reuse one on the port.
     const env = { ...process.env, CI: '1', NEXT_TELEMETRY_DISABLED: '1' };
-    const node = (cliArgs) => spawnSync(process.execPath, [niddy, ...cliArgs], { cwd: app, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    const node = (cliArgs, extraEnv = {}) => spawnSync(process.execPath, [niddy, ...cliArgs], { cwd: app, env: { ...env, ...extraEnv }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     return flakes.map((flake) => {
       console.log(`${flake.name}: reproducing "${flake.test}"…`);
-      const repro = node(['flake', 'repro', flake.test, '--playwright-config', 'playwright.flaky.config.ts', '--json', ...flake.repro]);
+      const attempts = path.join(attemptsDir, `${flake.name}.jsonl`);
+      const repro = node(['flake', 'repro', flake.test, '--playwright-config', 'playwright.flaky.config.ts', '--json', ...flake.repro, '--', '--reporter', `dot,${reporter}`], { NIDDY_ATTEMPTS_FILE: attempts });
       if (repro.status !== 0) return { flake, error: `repro failed: ${`${repro.stdout}\n${repro.stderr}`.trim().split('\n').slice(-8).join('\n')}` };
       const explained = node(['flake', 'explain', flake.test, '--json', '--top', '10']);
       if (explained.status !== 0) return { flake, error: `explain failed: ${explained.stderr.trim()}` };
       const result = JSON.parse(explained.stdout);
       const top = result.hypotheses[0] ?? null;
       const reported = result.hypotheses.filter((h) => h.confidence !== 'not enough evidence');
-      return { flake, result, top, got: top ? signature(top.lead) : null, reported };
+      return { flake, result, top, got: top ? signature(top.lead) : null, reported, attempts };
     });
   },
   { keep, workingNiddy: true },
@@ -70,6 +79,23 @@ const narrower = (got, planted) => {
 const wrongStrong = (r) => !r.error && r.top?.confidence === 'strong' && r.got !== r.flake.explanation && !narrower(r.got, r.flake.explanation);
 const quiet = (r) => !r.error && r.reported.length === 0;
 
+/** The flake's own attempts, failures grouped by error, with each slot's count. */
+const failureSummary = (r) => {
+  if (!r.attempts || !fs.existsSync(r.attempts)) return [];
+  const lines = fs.readFileSync(r.attempts, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((a) => a.title === r.flake.test);
+  const slots = [...new Set(lines.map((a) => a.parallelIndex))].sort();
+  const bySlot = (as) => slots.map((s) => `slot ${s}: ${as.filter((a) => a.parallelIndex === s).length}`).join(', ');
+  const median = (xs) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] : 0);
+  const out = [`${r.flake.name}: ${lines.length} attempts; passed by slot (${bySlot(lines.filter((a) => a.status === 'passed'))}); median ms by slot (${slots.map((s) => `slot ${s}: ${median(lines.filter((a) => a.parallelIndex === s).map((a) => a.durationMs))}`).join(', ')})`];
+  const errors = new Map();
+  for (const a of lines.filter((a) => a.status !== 'passed')) {
+    const key = `${a.status}: ${(a.error ?? 'no error message').replace(/\d+(\.\d+)?ms/g, 'Nms')}`;
+    errors.set(key, [...(errors.get(key) ?? []), a]);
+  }
+  for (const [error, as] of [...errors].sort((a, b) => b[1].length - a[1].length)) out.push(`  ${as.length} × ${error} (${bySlot(as)})`);
+  return out;
+};
+
 const cell = (s) => String(s).replace(/\|/g, '\\|');
 const table = [
   '| Flake | Runs (failed / passed) | Top hypothesis | Label | Evidence | As planted |',
@@ -83,6 +109,7 @@ const table = [
   }),
 ].join('\n');
 console.log(`\n${table}\n`);
+console.log(['How each flake failed, by worker slot:', ...rows.flatMap(failureSummary)].join('\n'), '\n');
 
 const problems = [];
 const rightCount = planted.filter(right).length;

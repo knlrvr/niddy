@@ -470,7 +470,15 @@ async function makeSelection(command) {
   // Files changed between an older map and the merge base count as changed, then the branch's own.
   const changes = [...(found.found ? found.changedSinceMap : []), ...timed('changed files', () => changedFiles(found.mergeBase))];
   const selection = found.found
-    ? timed('rules', () => selectTests(found.map, changes, config, { read: readChanged, importersOf: (file) => imports.importersOf(file) }))
+    ? await (async () => {
+        // In a monorepo, which package a changed file outside the project is in, and whether the project reaches it.
+        const { scanWorkspace } = await import('../src/workspace.ts');
+        const workspace = timed('workspace', () =>
+          scanWorkspace(process.cwd(), { mapFiles: Object.keys(found.map.files), importTargets: [...imports.outside], mentions: (n) => imports.mentions(n) }),
+        );
+        const options = { read: readChanged, importersOf: (file) => imports.importersOf(file), scopeOf: (file) => workspace.scope(file) };
+        return timed('rules', () => selectTests(found.map, changes, config, options));
+      })()
     : { runAll: [{ rule: 'no-map', reason: `${found.reason} Record one on ${base} with niddy record.` }], tests: [], files: [], ignored: [], total: 0 };
   // A person asking for everything: [run-all] in a commit or the title, or the run-all label.
   const { overrides, pullRequestFromEnv } = await import('../src/overrides.ts');

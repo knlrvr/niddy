@@ -188,7 +188,7 @@ test('niddy select lists the tests a change touched, with reasons, and runs ever
     const steps = line[2].split(', ').map((s) => /^(.+) (\d+) ms$/.exec(s)!);
     assert.deepEqual(
       steps.map((s) => s[1]),
-      ['config', 'map lookup', 'import scan', 'changed files', 'rules', 'overrides', 'compatibility', 'browser checks', 'suite structure', 'ledger', 'report'],
+      ['config', 'map lookup', 'import scan', 'changed files', 'workspace', 'rules', 'overrides', 'compatibility', 'browser checks', 'suite structure', 'ledger', 'report'],
     );
     assert.ok(steps.reduce((sum, s) => sum + Number(s[2]), 0) <= Number(line[1]) + steps.length);
     assert.doesNotMatch(select('--base', 'HEAD').stderr, /took/);
