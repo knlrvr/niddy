@@ -2,6 +2,12 @@
 // report render. It reads the test's flake manifest, picks one setting (stress and scope) so
 // passing and failing runs are compared under the same conditions, loads and aligns those runs,
 // and turns them into ranked hypotheses.
+//
+// Environments are compared first: an environment hypothesis that holds up (q and effect size)
+// leads, above every fact about the app, unless an app hypothesis that holds up separates failing
+// from passing runs better. A real environment cause, such as a time zone, separates the runs at
+// least as well as anything it leads to; an environment that only partly matches the failures,
+// such as a worker slot that chance favoured, can't outrank a fact that matches them better.
 
 import { alignRuns, type Alignment } from './align.ts';
 import { compareEnvironments, environmentFacts, type EnvironmentComparison } from './environment.ts';
@@ -9,6 +15,21 @@ import { extractFacts, groupHypotheses } from './facts.ts';
 import { settingKey, type Execution, type FlakeManifest } from './repro.ts';
 import { loadRuns } from './runs.ts';
 import { ALPHA, MIN_EFFECT, assess, type Assessed } from './stats.ts';
+
+/** True if `h` holds up: q under ALPHA, the effect size met, and a label above "not enough evidence". */
+const holdsUp = (h: Assessed) => h.q < ALPHA && h.effect >= MIN_EFFECT && h.confidence !== 'not enough evidence';
+
+/**
+ * The ranked hypotheses with the environment ones that lead moved first: each that holds up and
+ * separates the runs at least as well (F − P) as every app hypothesis that holds up. The rest keep
+ * their rank.
+ */
+export function environmentFirst(ranked: readonly Assessed[]): { hypotheses: Assessed[]; environmentLeads: boolean } {
+  const bestApp = Math.max(0, ...ranked.filter((h) => h.lead.kind !== 'environment' && holdsUp(h)).map((h) => h.effect));
+  const leads = (h: Assessed) => h.lead.kind === 'environment' && holdsUp(h) && h.effect >= bestApp;
+  const hypotheses = [...ranked.filter(leads), ...ranked.filter((h) => !leads(h))];
+  return { hypotheses, environmentLeads: hypotheses.length > 0 && leads(hypotheses[0]) };
+}
 
 export type SettingSummary = { key: string; passed: number; failed: number; executions: number };
 
@@ -28,9 +49,9 @@ export type Explanation = {
   alignment: Alignment;
   /** Environment values that vary across the compared runs, with their counts. */
   environment: EnvironmentComparison[];
-  /** Whether an environment hypothesis holds up (q and effect size), and so leads. */
+  /** Whether an environment hypothesis leads: it holds up, and no app hypothesis separates the runs better. */
   environmentLeads: boolean;
-  /** Ranked, each tested and labelled with its confidence. Environment first when it holds up. */
+  /** Ranked, each tested and labelled with its confidence. Environment first when it leads. */
   hypotheses: Assessed[];
 };
 
@@ -74,9 +95,7 @@ export function explain(outDir: string, manifest: FlakeManifest, setting?: strin
   const skipped = [...loaded.skipped, ...loaded.runs.filter((r) => r.policy !== policy).map((r) => `${r.execution}/${r.record}: recorded under redaction policy ${r.policy}, not ${policy}`)];
   const alignment = alignRuns(runs);
   const ranked = assess(alignment, groupHypotheses(alignment, [...environmentFacts(alignment), ...extractFacts(alignment)]));
-  // Environments are compared first: one that holds up goes above every app-level hypothesis.
-  const holdsUp = (h: Assessed) => h.lead.kind === 'environment' && h.q < ALPHA && h.effect >= MIN_EFFECT && h.confidence !== 'not enough evidence';
-  const hypotheses = [...ranked.filter(holdsUp), ...ranked.filter((h) => !holdsUp(h))];
+  const { hypotheses, environmentLeads } = environmentFirst(ranked);
   return {
     test: manifest.test,
     setting: chosen,
@@ -88,7 +107,7 @@ export function explain(outDir: string, manifest: FlakeManifest, setting?: strin
     policies: [...policyCounts.keys()],
     alignment,
     environment: compareEnvironments(runs),
-    environmentLeads: hypotheses.length > 0 && holdsUp(hypotheses[0]),
+    environmentLeads,
     hypotheses,
   };
 }
