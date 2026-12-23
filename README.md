@@ -528,6 +528,8 @@ npm run demo                       # build the site, run its suite with niddy, p
 
 The root scripts build the package first. After changing its source, run `npm run build` before an app's own scripts.
 
+Releases: move the changes under Unreleased in [`CHANGELOG.md`](packages/niddy/CHANGELOG.md) to a heading for the new version, set that version in `packages/niddy/package.json`, merge, then tag the merge commit on main with `v<version>` and push the tag. [`release.yml`](.github/workflows/release.yml) checks the tag against the package version and the changelog, runs the checks, publishes to npm with provenance, and makes a GitHub release from the changelog section.
+
 ## License
 
 [MIT](LICENSE)

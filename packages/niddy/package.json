@@ -38,7 +38,8 @@
     "niddy": "./dist/cli.mjs"
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "dependencies": {
     "source-map-js": "^1.2.1"
