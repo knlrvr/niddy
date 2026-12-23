@@ -17,7 +17,8 @@
 //
 // Every attempt is also logged (scripts/attempts-reporter.mjs) to .niddy/explain-check/<flake>.jsonl
 // with its worker slot and error, and each flake's failures are summarized by error and slot, so a
-// failing check says how the runs failed.
+// failing check says how the runs failed. Each flake's explanation is saved there too
+// (<flake>.explain.json), and a flake the check fails on gets its top hypotheses printed.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -54,6 +55,7 @@ const rows = withFlakyShop(
       if (repro.status !== 0) return { flake, error: `repro failed: ${`${repro.stdout}\n${repro.stderr}`.trim().split('\n').slice(-8).join('\n')}` };
       const explained = node(['flake', 'explain', flake.test, '--json', '--top', '10']);
       if (explained.status !== 0) return { flake, error: `explain failed: ${explained.stderr.trim()}` };
+      fs.writeFileSync(path.join(attemptsDir, `${flake.name}.explain.json`), explained.stdout);
       const result = JSON.parse(explained.stdout);
       const top = result.hypotheses[0] ?? null;
       const reported = result.hypotheses.filter((h) => h.confidence !== 'not enough evidence');
@@ -126,6 +128,15 @@ if (write) {
   fs.writeFileSync(path.join(flakesDir, 'EXPLAINED.md'), `${intro}${table}\n`);
 }
 if (problems.length) {
+  // What else Explain considered, for each flake the check fails on.
+  const failing = rows.filter((r) => !r.error && r.result && (r.flake.kind === 'noise' ? !quiet(r) : !right(r)));
+  for (const r of failing) {
+    console.error(`\n${r.flake.name}: top hypotheses`);
+    r.result.hypotheses.slice(0, 5).forEach((h, i) =>
+      console.error(`  ${i + 1}. ${signature(h.lead)} [${h.confidence}]: ${h.failing.with} of ${h.failing.of} failing, ${h.passing.with} of ${h.passing.of} passing; effect ${h.effect.toFixed(2)}, score ${h.score.toFixed(3)}, q ${h.q.toPrecision(2)}`),
+    );
+  }
+  console.error('');
   console.error(problems.map((p) => `- ${p}`).join('\n'));
   process.exit(1);
 }
