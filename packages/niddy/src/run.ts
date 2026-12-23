@@ -14,7 +14,11 @@ import type { Selection } from './select.ts';
 const nameable = (title: string) => !title.includes('›') && !/[\r\n]/.test(title) && title === title.trim();
 
 /** The lines of a test-list file for a selection. `cwd` is the directory its paths are relative to. */
-export function testList(selection: Selection, rootDir: string, cwd: string): string[] {
+export function testList(
+  selection: { tests: Pick<Selection['tests'][number], 'file' | 'titlePath' | 'project'>[]; files: Pick<Selection['files'][number], 'file'>[] },
+  rootDir: string,
+  cwd: string,
+): string[] {
   const file = (f: string) => path.relative(rootDir, path.resolve(cwd, f)).split(path.sep).join('/');
   const project = (p: string) => (p ? `[${p}] › ` : '');
   const lines = new Set<string>();

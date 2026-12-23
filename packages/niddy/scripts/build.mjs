@@ -1,6 +1,6 @@
 // Builds the published package: src/*.ts to dist/*.js with type declarations (tsconfig.build.json),
-// and the CLI to dist/cli.mjs, a copy of bin/niddy.mjs whose ../src/<name>.ts imports become
-// ./<name>.js. Node won't strip types from files under node_modules, so an installed niddy has to
+// and the CLI's entry to dist/cli.mjs, a copy of bin/niddy.mjs whose ../src/cli.ts import becomes
+// ./cli.js (src/cli.ts is compiled with the rest). Node won't strip types from files under node_modules, so an installed niddy has to
 // be JavaScript.
 //
 //   node scripts/build.mjs
@@ -45,4 +45,4 @@ if (problems.length) {
   console.error(`The build left .ts imports:\n  ${problems.join('\n  ')}`);
   process.exit(1);
 }
-console.log(`Built ${fs.readdirSync(dist).filter((f) => f.endsWith('.js')).length} modules and the CLI to dist/.`);
+console.log(`Built ${fs.readdirSync(dist, { recursive: true }).map(String).filter((f) => f.endsWith('.js')).length} modules and the CLI to dist/.`);

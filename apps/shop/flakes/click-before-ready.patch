@@ -1,60 +1,40 @@
-The test clicks before the page has the data its click handler needs.
+The test clicks before the page has the membership its click needs.
 Kind: order
 Test: reserving a reel confirms the pickup
 Explanation: order: click button "Reserve" before response GET /api/member
 Also: timing: GET /api/member slower than in passing runs
 
-The membership counts as soon as the response is read (a ref, not React state), so the order of
-the click and the response is what decides. A click in the moment it takes to read the response
-can still fail; then the late response separates the runs better, and both name the same race.
+The membership is a cookie the /api/member response sets, which the browser keeps as soon as the
+response's headers are in, and the server checks for it when the click asks to reserve. So the
+order of the click and that response is what decides, as niddy records both, and not how soon a
+busy page gets to read the response. A late response is the same race seen from the other side.
 
 diff --git a/apps/shop/src/app/api/member/route.ts b/apps/shop/src/app/api/member/route.ts
 new file mode 100644
-index 0000000..7baf998
+index 0000000..3978ab5
 --- /dev/null
 +++ b/apps/shop/src/app/api/member/route.ts
-@@ -0,0 +1,7 @@
-+// The shopper's membership, which reserving needs. Answers after 0 to 120 ms.
+@@ -0,0 +1,8 @@
++// The shopper's membership, which reserving needs. Answers after 0 to 120 ms, with a cookie that
++// says so: the browser keeps it as soon as the response's headers are in.
 +export const dynamic = 'force-dynamic';
 +
 +export async function GET() {
 +  await new Promise((resolve) => setTimeout(resolve, Math.random() * 120));
-+  return Response.json({ member: true, store: 'Portland' });
++  return Response.json({ member: true }, { headers: { 'Set-Cookie': 'member=1; Path=/; SameSite=Lax' } });
 +}
-diff --git a/apps/shop/src/components/reserve-button.tsx b/apps/shop/src/components/reserve-button.tsx
+diff --git a/apps/shop/src/app/api/reserve/route.ts b/apps/shop/src/app/api/reserve/route.ts
 new file mode 100644
-index 0000000..9f45c98
+index 0000000..57bbff4
 --- /dev/null
-+++ b/apps/shop/src/components/reserve-button.tsx
-@@ -0,0 +1,29 @@
-+'use client';
++++ b/apps/shop/src/app/api/reserve/route.ts
+@@ -0,0 +1,7 @@
++// Reserves a reel for pickup, for a member: a browser that sends the cookie /api/member sets.
++export const dynamic = 'force-dynamic';
 +
-+import { useEffect, useRef, useState } from 'react';
-+
-+// The button is on the page, enabled, from the first paint, but reserving needs the shopper's
-+// membership, fetched once the page is interactive. A click before that answer does nothing:
-+// the planted flake. The answer goes in a ref, not state, so it counts as soon as it's read,
-+// without waiting for a render: on a busy page a render can lag well behind the response.
-+export function ReserveButton() {
-+  const member = useRef<{ store: string } | null>(null);
-+  const [status, setStatus] = useState('');
-+  useEffect(() => {
-+    void fetch('/api/member')
-+      .then((r) => r.json())
-+      .then((m: { store: string }) => {
-+        member.current = m;
-+      });
-+  }, []);
-+  return (
-+    <>
-+      <button type="button" onClick={() => member.current && setStatus(`Reserved for pickup in ${member.current.store}`)}>
-+        Reserve
-+      </button>
-+      <p id="reserve-status" role="status">
-+        {status}
-+      </p>
-+    </>
-+  );
++export async function POST(request: Request) {
++  const member = (request.headers.get('cookie') ?? '').split(/;\s*/).includes('member=1');
++  return Response.json(member ? { reserved: true, store: 'Portland' } : { reserved: false });
 +}
 diff --git a/apps/shop/src/app/reserve/page.tsx b/apps/shop/src/app/reserve/page.tsx
 new file mode 100644
@@ -70,6 +50,41 @@ index 0000000..fb94284
 +      <h1>Reserve a reel</h1>
 +      <p>Baitcaster 200</p>
 +      <ReserveButton />
++    </>
++  );
++}
+diff --git a/apps/shop/src/components/reserve-button.tsx b/apps/shop/src/components/reserve-button.tsx
+new file mode 100644
+index 0000000..c65de9b
+--- /dev/null
++++ b/apps/shop/src/components/reserve-button.tsx
+@@ -0,0 +1,29 @@
++'use client';
++
++import { useEffect, useState } from 'react';
++
++// The button is on the page, enabled, from the first paint, but reserving needs the shopper's
++// membership, fetched once the page is interactive. The membership is the cookie /api/member's
++// response sets, and the server checks for it when the button asks to reserve: a click before
++// that response is in sends no cookie, and nothing is reserved. The planted flake. Nothing in the
++// page decides it, so it doesn't depend on how soon the page gets to read the response.
++export function ReserveButton() {
++  const [status, setStatus] = useState('');
++  useEffect(() => {
++    void fetch('/api/member');
++  }, []);
++  const reserve = async () => {
++    const answer = (await (await fetch('/api/reserve', { method: 'POST' })).json()) as { reserved: boolean; store?: string };
++    if (answer.reserved) setStatus(`Reserved for pickup in ${answer.store}`);
++  };
++  return (
++    <>
++      <button type="button" onClick={() => void reserve()}>
++        Reserve
++      </button>
++      <p id="reserve-status" role="status">
++        {status}
++      </p>
 +    </>
 +  );
 +}

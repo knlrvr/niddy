@@ -26,6 +26,10 @@ export type RunRecord = {
   attempt: { retry: number; status: string; durationMs: number; startedAt?: number };
   incomplete: boolean;
   touched: string[];
+  /** The touched files whose functions ran; the rest were only loaded. */
+  executed?: string[];
+  /** What went wrong reading coverage, if anything. */
+  errors?: string[];
   /** From record schema 3. */
   env?: { playwright: string | null; browser: string | null };
   /** From record schema 4. */
