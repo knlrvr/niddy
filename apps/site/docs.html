@@ -149,6 +149,7 @@ npx niddy flake clusters</code></pre>
             <li>Browser code only. Server code, such as Next.js server components, isn't recorded, so a change to it runs everything.</li>
             <li>Shared workers, and workers or frames inside a cross-site iframe, aren't recorded yet. A service worker the browser stops mid-test can't be fully read, so that test is marked incomplete.</li>
             <li>Recording added about 9% to the run time of a Next.js suite in niddy's own measurements.</li>
+            <li>In a monorepo, a change in another package selects nothing unless your project depends on it, imports it, names it in its code, or ran its files. A package your tests reach another way, such as a server a CI script starts, needs a <code>runEverything</code> glob.</li>
             <li>Tested with Vite apps and a Next.js App Router app built with Turbopack.</li>
             <li>Flaky-test explanations are checked against flakes planted in a test app, not yet against real flaky tests. An explanation is evidence, not proof.</li>
           </ul>

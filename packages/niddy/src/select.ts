@@ -13,6 +13,10 @@
 // - Tests tagged with an always-run tag (@smoke by default) run in every selection.
 // - A docs file the map doesn't know adds nothing: one matching the config's `docs` globs, or
 //   Markdown outside the project directory.
+// - In a monorepo (workspace.ts), a file the map doesn't know in another package adds nothing if
+//   the project neither depends on that package nor reaches it otherwise. One in a package the
+//   project depends on runs everything: its code can run in the tests, on the server or in the
+//   build. niddy itself is such a package in niddy's own repo, under its own rule.
 // - Any other file the map doesn't know (a new file, a type-only file, a CSS module) links
 //   through the files that import it: it selects the tests that touched its importers, found
 //   through the import scan (imports.ts), and test files that import it run whole. That's how a
@@ -29,13 +33,17 @@ import type { Override } from './overrides.ts';
 import { defaults, matchesAny, type ResolvedConfig } from './config.ts';
 import type { CoverageMap, MapTest } from './coverage-map.ts';
 import { safetyRule, type SafetyRule } from './safety.ts';
+import type { PackageScope } from './workspace.ts';
 
 /**
  * Why the whole suite runs: a person asked (overrides.ts), a safety rule, a file the map doesn't
  * know, no map at all, a map that no longer matches the build (compatibility.ts), or a suite
  * Playwright can't list.
  */
-export type RunAllReason = { rule: SafetyRule | MapMismatch | Override['rule'] | 'not-in-map' | 'no-map' | 'no-listing'; reason: string };
+export type RunAllReason = {
+  rule: SafetyRule | MapMismatch | Override['rule'] | 'workspace-package' | 'niddy' | 'not-in-map' | 'no-map' | 'no-listing';
+  reason: string;
+};
 
 export type SelectedTest = {
   id: string;
@@ -79,7 +87,42 @@ export type SelectOptions = {
   read?: (projectPath: string) => string | null;
   /** The files that import a file, by project path, from the import scan (default: none known). */
   importersOf?: (projectPath: string) => string[];
+  /** Where a path outside the project sits in the monorepo (default: unknown, so the usual rules apply). */
+  scopeOf?: (projectPath: string) => PackageScope;
 };
+
+/** One reason per package the project depends on, naming its changed files. */
+function dependencyReasons(byPackage: Map<string, { scope: Extract<PackageScope, { kind: 'dependency' }>; changes: ChangedFile[] }>): RunAllReason[] {
+  return [...byPackage.values()].map(({ scope, changes }) => {
+    const shown = changes.slice(0, 3).map(describeChange).join(', ');
+    const files = changes.length > 3 ? `${shown} and ${changes.length - 3} more` : shown;
+    const pkg = scope.package;
+    if (pkg.name === 'niddy') {
+      return { rule: 'niddy', reason: `niddy itself changed (${files}): it records the map and picks the tests, so the map can't vouch for the change` };
+    }
+    const via = scope.via.length ? ` through ${scope.via.join(' → ')}` : '';
+    return {
+      rule: 'workspace-package',
+      reason: `${pkg.name} (${pkg.repoDir}) changed (${files}): this project depends on it${via}, and a package's code can run in the tests, on the server or in the build, where the map doesn't see it`,
+    };
+  });
+}
+
+/**
+ * A change the map doesn't know, outside the project: ignored if every path is in a package the
+ * project doesn't reach, a reason to run everything if one is in a package it depends on, or null
+ * for the usual rules.
+ */
+function workspaceRule(change: ChangedFile, scopeOf: (p: string) => PackageScope): { ignore: string } | { dependency: Extract<PackageScope, { kind: 'dependency' }> } | null {
+  const scopes = mapPaths(change).map(scopeOf);
+  const dependency = scopes.find((s) => s.kind === 'dependency');
+  if (dependency) return { dependency };
+  if (scopes.every((s) => s.kind === 'unrelated')) {
+    const names = [...new Set(scopes.map((s) => (s.kind === 'unrelated' ? `${s.package.name ?? s.package.repoDir} (${s.package.repoDir})` : '')))];
+    return { ignore: `in ${names.join(' and ')}, a package this project doesn't depend on or reach` };
+  }
+  return null;
+}
 
 /** Tests by ID, and test files to run whole, each with its reason. */
 type Link = { ok: true; tests: Map<string, string>; testFiles: Map<string, string> } | { ok: false; reason: RunAllReason };
@@ -201,11 +244,32 @@ export function selectTests(
   const deleted = new Set<string>();
   const ignored: Selection['ignored'] = [];
   let codeChanged = false;
+  const byPackage = new Map<string, { scope: Extract<PackageScope, { kind: 'dependency' }>; changes: ChangedFile[] }>();
 
   const isTestFile = (p: string) => testFiles.has(p) || TEST_FILE.test(p);
   for (const change of changes) {
     const paths = mapPaths(change);
     const asTestFile = paths.filter((p) => testFiles.has(p));
+    // A file in another package, before any rule that looks at names: another app's package.json
+    // or test file isn't this project's. A runEverything glob still wins.
+    if (options.scopeOf && !asTestFile.length && !inMap(change) && paths.every((p) => p.startsWith('../'))) {
+      const repoPaths = change.oldRepoPath ? [change.oldRepoPath, change.repoPath] : [change.repoPath];
+      // Docs keep their own rule below, wherever they are.
+      const docs = repoPaths.every((p) => matchesAny(p, config.docs)) || paths.every((p) => MARKDOWN.test(p));
+      const forced = repoPaths.some((p) => matchesAny(p, config.runEverything));
+      const scoped = docs || forced ? null : workspaceRule(change, options.scopeOf);
+      if (scoped && 'ignore' in scoped) {
+        ignored.push({ file: change.path, reason: scoped.ignore });
+        continue;
+      }
+      if (scoped) {
+        codeChanged = true;
+        const key = scoped.dependency.package.dir;
+        if (!byPackage.has(key)) byPackage.set(key, { scope: scoped.dependency, changes: [] });
+        byPackage.get(key)!.changes.push(change);
+        continue;
+      }
+    }
     if (asTestFile.length || TEST_FILE.test(change.path)) {
       if (change.status === 'deleted') {
         deleted.add(change.path);
@@ -264,6 +328,8 @@ export function selectTests(
     const reason = change.status === 'deleted' ? `touched ${change.path}, which this pull request deletes` : `touched ${describeChange(change)}`;
     for (const id of touchedBy) add(id, reason);
   }
+
+  runAll.push(...dependencyReasons(byPackage));
 
   // A test file change counts as code too.
   if (codeChanged || files.size || deleted.size) {

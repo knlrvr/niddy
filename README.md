@@ -125,11 +125,21 @@ npx niddy select --base main --run  # ...and run them, exiting with Playwright's
 
 Docs (READMEs, licences, changelogs, `docs/`) select nothing.
 
+In a monorepo, a change in another package selects nothing if the project doesn't reach that package. A package is reached if:
+
+- the project depends on it, directly or through other packages;
+- the map knows files in it;
+- a project file imports it by path;
+- the project's code or `package.json` names it (outside comments), as a `webServer` command that starts it would.
+
+Files outside every package, such as the repo root's CI workflow, follow the usual rules.
+
 ### When everything runs
 
 niddy fails safe: when it can't be sure, it runs the whole suite and says which rule fired.
 
 - **Changes it can't see through:** dependencies, the lockfile, build, env or test config, global CSS, public assets and server code. That includes a browser file that server code also imports, since the map only knows its browser side.
+- **A package the project depends on,** in a monorepo, when the map doesn't know the changed file. Its code can run in the tests, on the server or in the build. The rule is `workspace-package`, or `niddy` for niddy itself in its own repository.
 - **A map that no longer matches:** a different build fingerprint (naming the input that changed), lockfile, niddy version or installed Playwright. After a run, niddy also compares the browser and how the build wrote its source maps with the map's.
 - **When you ask:** `[run-all]` in a commit message or the pull request title, or the `niddy: run-all` label. niddy reads them from `NIDDY_PR_TITLE` and `NIDDY_PR_LABELS`, or from the pull request event in GitHub Actions.
 
@@ -463,7 +473,8 @@ To remove everything the action saved, delete the `niddy-data` branch. The ledge
 
 - `select --run` and `flake repro` use Playwright's `--test-list`. A test whose title holds `›`, a line break, or leading or trailing spaces can't be listed, so its whole file runs.
 - A file the map doesn't know selects through its importers only if every chain of importers reaches a known file or a test. Otherwise, or if Playwright can't list the suite, everything runs.
-- Browser branches, hooks, serial mode and worker fixtures are found by scanning source text, so one written another way (a feature test on an engine-only API, a fixture from a package) isn't seen. The import scan follows relative imports and tsconfig `paths`, not imports between monorepo packages.
+- Browser branches, hooks, serial mode and worker fixtures are found by scanning source text, so one written another way (a feature test on an engine-only API, a fixture from a package) isn't seen. The import scan follows relative imports and tsconfig `paths`, including ones that leave the project, but it doesn't scan the files out there for their own imports. It doesn't follow imports between monorepo packages by name.
+- Whether the project reaches another package is judged from `package.json` dependencies, the map, imports by path and names in the project's code. A package reached some other way, such as a server a CI script starts or a deployed URL, needs a `runEverything` glob.
 - Server code is found by location (route handlers, middleware, `api/`, `server/`, `*.server.*`, unknown Next.js app router files) and by `'use server'`, `server-only` and `getServerSideProps`. A module both sides run is looked up by its browser coverage only.
 - Markdown inside the project counts as code unless it's README-style or under `docs/`, because an app can read Markdown on the server. Add globs to `docs` to change that.
 - The build fingerprint covers the bundler's version, its config, the tsconfig it extends and the `build` script. Other build inputs count only if passed to `niddy record` with `--build-env` or `--build-input`.
