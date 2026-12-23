@@ -307,4 +307,45 @@ describe('EventRecorder', () => {
     ]);
     assert.equal(file.policy.id, recorder.policy.id);
   });
+
+  test('times network events by the browser, like actions, not by when the test process hears of them', async () => {
+    // The browser had the response at +100 ms and the click came at +150 ms, but a busy test
+    // process hears of the response only after the click: the order must stay the browser's.
+    const startedAt = Date.now() - 1000;
+    const context = new FakeContext();
+    const recorder = new EventRecorder(resolveEventOptions(true)!, startedAt);
+    await recorder.install(context as unknown as BrowserContext, context.page as unknown as Page);
+    const request = { ...fakeRequest(context.page, 'http://shop.test/api/member', {}), timing: () => ({ startTime: startedAt + 40, responseStart: 60, responseEnd: 65 }) };
+    context.emit('request', request);
+    context.binding!({ page: context.page }, { kind: 'action', t: startedAt + 150, type: 'click', target: { tag: 'button', name: 'Reserve' } });
+    context.emit('response', { request: () => request, status: () => 200, headers: () => ({}), body: () => Promise.resolve(Buffer.from('{}')) });
+    // A request with no timing (one served from cache) falls back to when the test heard of it.
+    const cached = fakeRequest(context.page, 'http://shop.test/api/cached', {});
+    context.emit('request', cached);
+    const file = await recorder.finish(context as unknown as BrowserContext, 'r.json', 't1');
+    assert.deepEqual(
+      file.events.filter((e) => e.kind !== 'page').map((e) => [e.kind, e.t]).slice(0, 3),
+      [['request', 40], ['response', 100], ['action', 150]],
+    );
+    const fallback = file.events.filter((e) => e.kind === 'request')[1];
+    assert.ok(fallback.t >= 1000, `${fallback.t}`);
+  });
+
+  test("never puts a response before its own request, when Playwright's two start times disagree", async () => {
+    const startedAt = Date.now() - 1000;
+    const context = new FakeContext();
+    const recorder = new EventRecorder(resolveEventOptions(true)!, startedAt);
+    await recorder.install(context as unknown as BrowserContext, context.page as unknown as Page);
+    // Sent at +41 ms, answered (by the answered request's own start time) at +40.4 ms.
+    let timing = { startTime: startedAt + 40.6, responseStart: -1, responseEnd: -1 };
+    const request = { ...fakeRequest(context.page, 'http://shop.test/api/drafts', {}), timing: () => timing };
+    context.emit('request', request);
+    timing = { startTime: startedAt + 39.9, responseStart: 0.5, responseEnd: 0.8 };
+    context.emit('response', { request: () => request, status: () => 200, headers: () => ({}), body: () => Promise.resolve(Buffer.from('[]')) });
+    const file = await recorder.finish(context as unknown as BrowserContext, 'r.json', 't1');
+    assert.deepEqual(
+      file.events.filter((e) => e.kind === 'request' || e.kind === 'response').map((e) => [e.kind, e.t]),
+      [['request', 41], ['response', 41]],
+    );
+  });
 });

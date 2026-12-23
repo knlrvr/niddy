@@ -391,6 +391,8 @@ export class EventRecorder {
   private pages = new WeakMap<Page, number>();
   private pageCount = 0;
   private requests = new WeakMap<Request, number>();
+  /** When each request was sent, as recorded: its response and failure come no earlier. */
+  private sentAt = new WeakMap<Request, number>();
   private requestCount = 0;
   private pending = new Set<Promise<void>>();
   private cookiesAtStart: Snapshot | null = null;
@@ -416,6 +418,28 @@ export class EventRecorder {
 
   private now() {
     return Date.now() - this.startedAt;
+  }
+
+  /**
+   * A time the browser gave, in milliseconds since the epoch, from the test's start; now when it
+   * gave none. Actions are timed in the page, so network events and console messages are timed in
+   * the browser too: when the test process hears of them depends on how busy it is, which on a
+   * loaded CI runner can put a response well after a click it came before.
+   */
+  private at(wall: number) {
+    return Number.isFinite(wall) && wall > 0 ? Math.round(wall - this.startedAt) : this.now();
+  }
+
+  /**
+   * When the browser had a response's headers, or its end for a failed request: as Playwright's
+   * trace times them, but never before the request. Playwright takes a request's start from one
+   * of the browser's timestamps when it's sent and from another once it's answered, and the two
+   * can differ by a millisecond, which would put a fast response before its own request.
+   */
+  private networkTime(request: Request, part: 'responseStart' | 'responseEnd') {
+    const timing = request.timing();
+    const t = this.at(timing.startTime > 0 && timing[part] >= 0 ? timing.startTime + timing[part] : NaN);
+    return Math.max(t, this.sentAt.get(request) ?? -Infinity);
   }
 
   /**
@@ -556,8 +580,10 @@ export class EventRecorder {
     context.on('request', (request) => {
       const id = this.requestCount++;
       this.requests.set(request, id);
+      const t = this.at(request.timing().startTime);
+      this.sentAt.set(request, t);
       this.push({
-        t: this.now(),
+        t,
         kind: 'request',
         page: this.requestPage(request),
         id,
@@ -576,10 +602,12 @@ export class EventRecorder {
     context.on('requestfailed', (request) => {
       const id = this.requests.get(request);
       if (id === undefined) return;
-      this.push({ t: this.now(), kind: 'requestfailed', page: this.requestPage(request), id, failure: redactText(request.failure()?.errorText ?? 'failed', 200) });
+      this.push({ t: this.networkTime(request, 'responseEnd'), kind: 'requestfailed', page: this.requestPage(request), id, failure: redactText(request.failure()?.errorText ?? 'failed', 200) });
     });
     context.on('console', (message: ConsoleMessage) => {
-      this.push({ t: this.now(), kind: 'console', page: this.pageId(message.page()), level: message.type(), text: this.text(message.text(), 'console') });
+      // ConsoleMessage.timestamp() is newer than the oldest Playwright niddy supports.
+      const sent = typeof message.timestamp === 'function' ? message.timestamp() : NaN;
+      this.push({ t: this.at(sent), kind: 'console', page: this.pageId(message.page()), level: message.type(), text: this.text(message.text(), 'console') });
     });
     context.on('weberror', (webError: WebError) => {
       const error = webError.error();
@@ -598,7 +626,7 @@ export class EventRecorder {
     const id = this.requests.get(request);
     if (id === undefined) return;
     const event: Extract<RecordedEvent, { kind: 'response' }> = {
-      t: this.now(),
+      t: this.networkTime(request, 'responseStart'),
       kind: 'response',
       page: this.requestPage(request),
       id,

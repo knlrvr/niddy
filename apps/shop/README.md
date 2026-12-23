@@ -52,7 +52,7 @@ Explain needs flaky tests whose cause is known. `flakes/` holds six, as patches 
 | --- | --- |
 | `api-race` | The staff picks page fetches the all-year and the saved-season picks at once, and whichever answers last wins |
 | `slow-response` | The in-store stock API takes 0.3 to 1.3 s, and the test waits 1 s |
-| `click-before-ready` | The Reserve button is enabled from the first paint, but does nothing until the membership API (0 to 120 ms) answers |
+| `click-before-ready` | The Reserve button is enabled from the first paint, but the server reserves only for a browser with the cookie the membership API (0 to 120 ms) sets |
 | `leftover-state` | Each worker has its own test database (an `x-test-db` header). One test saves a trip draft and clears it in `afterEach` without waiting; the next expects none |
 | `time-zone` | A dispatch day sent as `2026-12-23` is read as UTC midnight and shown in the browser's time zone, the day before anywhere west of UTC. Each worker gets a random time zone, as runners in different places would |
 | `animation` | The test reads the Apply button's position while its dialog is still rising, waits for a checkbox (which waits for the dialog to stop), then clicks where the button was |
