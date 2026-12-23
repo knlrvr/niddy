@@ -2,7 +2,8 @@
 // the working tree's niddy, each planted test is rerun with `niddy flake repro` until it has 10
 // passing and 10 failing runs, then explained. Fails unless
 //   - for at least 5 of the 6 planted flakes, the top hypothesis has the patch's expected
-//     signature (its `Explanation:` line) and is labelled strong,
+//     signature (its `Explanation:` line, or an `Also:` line naming the same cause another way)
+//     and is labelled strong,
 //   - no planted flake's top hypothesis is labelled strong with any other signature: a flake
 //     Explain can't pin down may be left at suggestive or below, never told the wrong cause as
 //     strong (an environment answer naming only some of the planted values is incomplete, not
@@ -64,7 +65,9 @@ const rows = withFlakyShop(
 
 const planted = rows.filter((r) => r.flake.kind !== 'noise');
 const noise = rows.filter((r) => r.flake.kind === 'noise');
-const right = (r) => !r.error && r.got === r.flake.explanation && r.top.confidence === 'strong';
+// The planted signature, or another the patch names for the same cause (its Also: lines).
+const isPlanted = (r, sig) => sig === r.flake.explanation || r.flake.also.includes(sig);
+const right = (r) => !r.error && isPlanted(r, r.got) && r.top.confidence === 'strong';
 // An environment answer naming some of the planted values (one of two time zones) is incomplete,
 // not another cause: it isn't explained as planted, and it isn't wrong.
 const environmentValues = (sig) => {
@@ -76,7 +79,7 @@ const narrower = (got, planted) => {
   const p = environmentValues(planted);
   return !!g && !!p && g.key === p.key && g.values.every((v) => p.values.includes(v));
 };
-const wrongStrong = (r) => !r.error && r.top?.confidence === 'strong' && r.got !== r.flake.explanation && !narrower(r.got, r.flake.explanation);
+const wrongStrong = (r) => !r.error && r.top?.confidence === 'strong' && !isPlanted(r, r.got) && !narrower(r.got, r.flake.explanation);
 const quiet = (r) => !r.error && r.reported.length === 0;
 
 /** The flake's own attempts, failures grouped by error, with each slot's count. */
@@ -119,7 +122,7 @@ for (const r of noise) if (!quiet(r)) problems.push(`${r.flake.name}: ${r.error 
 for (const r of planted) if (r.error) problems.push(`${r.flake.name}: ${r.error}`);
 
 if (write) {
-  const intro = `# Planted flakes: what Explain says\n\nWritten by \`node scripts/explain-check.mjs --write\`: each planted test in the flaky storefront was rerun with \`niddy flake repro\` until it had 10 passing and 10 failing runs, then explained with \`niddy flake explain\`. At least ${REQUIRED} of the ${planted.length} planted flakes must have the expected explanation first, labelled strong, no planted flake may lead with any other explanation labelled strong, and the noise test must get no explanation.\n\n`;
+  const intro = `# Planted flakes: what Explain says\n\nWritten by \`node scripts/explain-check.mjs --write\`: each planted test in the flaky storefront was rerun with \`niddy flake repro\` until it had 10 passing and 10 failing runs, then explained with \`niddy flake explain\`. At least ${REQUIRED} of the ${planted.length} planted flakes must have the expected explanation (or another its patch names for the same cause) first, labelled strong, no planted flake may lead with any other explanation labelled strong, and the noise test must get no explanation.\n\n`;
   fs.writeFileSync(path.join(flakesDir, 'EXPLAINED.md'), `${intro}${table}\n`);
 }
 if (problems.length) {

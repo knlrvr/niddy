@@ -2,6 +2,11 @@ The test clicks before the page has the data its click handler needs.
 Kind: order
 Test: reserving a reel confirms the pickup
 Explanation: order: click button "Reserve" before response GET /api/member
+Also: timing: GET /api/member slower than in passing runs
+
+The click does nothing until the membership is in React's state, a moment after the response
+arrives, so a click just after it can fail too. Then the late response separates the runs better
+than the order, and both name the same race.
 
 diff --git a/apps/shop/src/app/api/member/route.ts b/apps/shop/src/app/api/member/route.ts
 new file mode 100644

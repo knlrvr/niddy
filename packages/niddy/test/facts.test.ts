@@ -104,6 +104,22 @@ describe('facts', () => {
     assert.equal(top.lead.text, 'response GET /api/drafts had body aaaaaaaa');
   });
 
+  test('in a group, an earlier fact that separates the runs worse does not lead a later one that separates them perfectly', () => {
+    // The member answer is late in every failing run, so the click beats it. A prefetch answer at
+    // 30 ms beats it in every failing run too, but also in 1 of 10 passing runs where the member
+    // answer was a little slow: the two facts group (20 of 21 runs alike), and the earlier one,
+    // true of a passing run, mustn't speak for the group.
+    const runs = [
+      ...times(9, () => run('passed', [req(1, '/api/member'), req(2, '/gift-cards?_rsc'), res(20, '/api/member'), res(30, '/gift-cards?_rsc'), click(50, 'button "Reserve"')])),
+      run('passed', [req(1, '/api/member'), req(2, '/gift-cards?_rsc'), res(30, '/gift-cards?_rsc'), res(40, '/api/member'), click(50, 'button "Reserve"')]),
+      ...times(10, () => run('failed', [req(1, '/api/member'), req(2, '/gift-cards?_rsc'), res(30, '/gift-cards?_rsc'), click(50, 'button "Reserve"'), res(70, '/api/member')])),
+    ];
+    const [top] = rank(runs);
+    assert.ok(top.facts.some((f) => f.text === 'response GET /gift-cards?_rsc before response GET /api/member'), top.facts.map((f) => f.text).join(' | '));
+    assert.equal(top.lead.text, 'click button "Reserve" before response GET /api/member');
+    assert.deepEqual([top.failing, top.passing, top.effect], [{ with: 10, of: 10 }, { with: 0, of: 10 }, 1]);
+  });
+
   test("a later fact that separates the runs less well can't rank above an earlier one, whatever its kind", () => {
     // Every failing run gets the leftover draft at 40 ms; 17 of 20 also get a slightly slow
     // prefetch at 60 ms. Timing weighs more than a value, but the prefetch is later and true of
