@@ -1,0 +1,68 @@
+name: Budget and planted flakes
+
+# The two slow checks that aren't run on every push: niddy's performance budget
+# (scripts/budget.mjs) and the planted flakes passing and failing (apps/shop/scripts/flakes.mjs).
+# Each runs weekly, on demand, and on pull requests that could change it. The budget also fails
+# if the README's attempts per run no longer match the suites.
+
+on:
+  schedule:
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - packages/niddy/bin/niddy.mjs
+      - packages/niddy/src/**
+      - apps/*/tests/**
+      - apps/*/playwright*.config.ts
+      - apps/shop/flakes/**
+      - apps/shop/scripts/flakes.mjs
+      - apps/shop/scripts/flaky-shop.mjs
+      - scripts/budget.mjs
+      - .github/workflows/weekly.yml
+
+jobs:
+  budget:
+    name: Performance budget
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+
+      # 10 runs each way rather than 5: shared runners are noisier than a laptop.
+      - name: Measure every app, fail on a missed target or a stale README table
+        run: npm run budget -- 10 --check-readme
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+
+      - name: Budget table
+        if: always()
+        run: test -f .niddy/budget.md && cat .niddy/budget.md >> "$GITHUB_STEP_SUMMARY" || true
+
+  flakes:
+    name: Planted flakes pass and fail
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+
+      - name: Every planted flake passes and fails in 20 runs, and the test that isn't planted always passes
+        run: npm run flakes -w apps/shop -- --write
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+
+      - name: Results table
+        if: always()
+        run: test -f apps/shop/flakes/RESULTS.md && cat apps/shop/flakes/RESULTS.md >> "$GITHUB_STEP_SUMMARY" || true

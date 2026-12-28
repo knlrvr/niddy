@@ -58,7 +58,7 @@ Explain needs flaky tests whose cause is known. `flakes/` holds six, as patches 
 | `animation` | The test reads the Apply button's position while its dialog is still rising, waits for a checkbox (which waits for the dialog to stop), then clicks where the button was |
 | `noise` | Not a flake with a cause: the questions page loads the same every time, and the test fails at random at the end |
 
-`scripts/flakes.mjs` builds the flaky storefront in a throwaway clone at HEAD (`scripts/flaky-shop.mjs`) and runs `tests/flaky` 20 times (`--repeat N`) with `playwright.flaky.config.ts`: two workers, every test in parallel, no retries, event recording on. Every planted test must both pass and fail, and a test that isn't planted must always pass. `--write` keeps the table in [`flakes/RESULTS.md`](flakes/RESULTS.md); `--keep <dir>` leaves the clone with its records and event recordings. The latest run failed the planted tests 1 to 11 times in 20; the animation flake varies most from run to run (1 in 20 there, 9 in an earlier run).
+`scripts/flakes.mjs` builds the flaky storefront in a throwaway clone at HEAD (`scripts/flaky-shop.mjs`) and runs `tests/flaky` 20 times (`--repeat N`) with `playwright.flaky.config.ts`: two workers, every test in parallel, no retries, event recording on. Every planted test must both pass and fail, and a test that isn't planted must always pass. `--write` keeps the table in [`flakes/RESULTS.md`](flakes/RESULTS.md); `--keep <dir>` leaves the clone with its records and event recordings. In seven runs in a row, each planted test failed 5 to 14 times in 20, and the test that isn't planted never failed. CI runs it weekly and on pull requests that change niddy, the tests or the flakes.
 
 `scripts/explain-check.mjs` validates Explain on them. It builds the flaky storefront with the working tree's niddy, committed or not, reruns each planted test with `niddy flake repro` until it has 10 passing and 10 failing runs, and explains it. At least 5 of the 6 planted flakes must have the expected signature first, labelled strong; none may lead with any other explanation labelled strong (naming only some of the planted time zones is incomplete, not wrong); and the noise test must get no explanation, nothing at suggestive or above. CI runs it on every push and pull request. `--write` keeps the table in [`flakes/EXPLAINED.md`](flakes/EXPLAINED.md).
 
@@ -68,12 +68,12 @@ Explain needs flaky tests whose cause is known. `flakes/` holds six, as patches 
 npm run overhead -w apps/shop     # build, one warm-up, then 5 runs off and 5 on, alternating
 ```
 
-It writes `.niddy/overhead.md` with the median and range of the suite's wall time and the summed test time. Pass a number to change the run count. On an M-series Mac (10 CPUs, Chrome 161, Node 26), 83 attempts per run:
+It writes `.niddy/overhead.md` with the median and range of the suite's wall time and the summed test time. Pass a number to change the run count. On an Apple M4 (10 CPUs, Chrome 161, Node 22), 85 attempts per run:
 
 | Measure | Off | On | Overhead |
 | --- | --- | --- | --- |
-| Suite wall time | 6.04 s (5.80 to 6.56) | 6.57 s (6.19 to 7.39) | +8.8% |
-| Total test time | 21.04 s (19.54 to 23.29) | 23.37 s (21.56 to 27.32) | +11% |
+| Suite wall time | 6.66 s (6.19 to 7.41) | 7.22 s (6.77 to 8.71) | +8.4% |
+| Total test time | 23.47 s (21.49 to 26.75) | 25.90 s (24.31 to 32.82) | +10% |
 
 Those are 15 runs each way. Five can land a few points off either way, so use more before trusting a small change. `npm run budget` from the repo root measures the same way on this app, the site and the coverage lab, along with selection time, map size and report time.
 

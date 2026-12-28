@@ -434,28 +434,33 @@ To remove everything the action saved, delete the `niddy-data` branch. The ledge
 
 ## Performance
 
-`npm run budget` measures niddy's cost on three apps and fails if one misses a target. Medians on an M-series Mac (10 CPUs, Chrome 161, Node 22):
+`npm run budget` measures niddy's cost on three apps and fails if one misses a target. CI runs it weekly, and on pull requests that change how niddy records or selects. `npm run budget -- --readme` rewrites the table below from a run.
+
+<!-- budget -->
+Medians of 5 runs each way, on Apple M4 (10 CPUs, macOS), Chrome 161, Node 22:
 
 | Measure | Storefront | Site | Coverage lab | Target |
 |---|---|---|---|---|
-| Attempts per run | 85 | 13 | 25 | |
-| Recording overhead, suite wall time | +9.3% (6.00 → 6.55 s) | +1.3% (2.39 → 2.42 s) | +140% (3.77 → 9.04 s)* | under 10% |
-| Added to a test, median | 22 ms | 24 ms | 10 ms | |
-| Selection time (`niddy select`, start to finish) | 411 ms | 360 ms | 364 ms | under 5 s |
-| of which Playwright's test list | 268 ms | 236 ms | 238 ms | |
-| Map lookup | 20 ms | 19 ms | 19 ms | under 250 ms |
-| Reading a 1,000-audit ledger | 13 ms | 4 ms | 6 ms | |
-| Report time (Markdown and HTML) | 5 ms | 3 ms | 3 ms | under 100 ms |
-| Map size per commit, gzipped | 6.2 KB | 1.4 KB | 2.1 KB | under 256 KB |
-| Maps on `niddy-data` at `keep-maps` 200 | 1.2 MB | 0.3 MB | 0.4 MB | |
-| One ledger line | 5.7 KB | 1.4 KB | 2.1 KB | |
-| `niddy record` | 85 ms | 80 ms | 81 ms | |
+| Attempts per run | 85 | 16 | 25 |  |
+| Recording overhead, suite wall time | +9.7% (6.21 → 6.82 s) | +0.2% (2.44 → 2.45 s) | +139.8% (3.80 → 9.10 s)* | under 10.0% |
+| Added to a test, median | 28 ms | 12 ms | 8 ms |  |
+| Selection time (`niddy select`, start to finish) | 448 ms | 406 ms | 398 ms | under 5.00 s |
+| of which Playwright's test list | 272 ms | 252 ms | 240 ms |  |
+| Map lookup | 22 ms | 23 ms | 22 ms | under 250 ms |
+| Reading a 1,000-audit ledger | 13 ms | 5 ms | 6 ms |  |
+| Report time (Markdown and HTML) | 6 ms | 3 ms | 3 ms | under 100 ms |
+| Map size per commit, gzipped | 6.2 KB | 1.7 KB | 2.1 KB | under 256 KB |
+| Maps on `niddy-data` at `keep-maps` 200 | 1.2 MB | 0.3 MB | 0.4 MB |  |
+| One ledger line | 5.7 KB | 1.6 KB | 2.1 KB |  |
+| `niddy record` | 92 ms | 101 ms | 89 ms |  |
 
 <sub>*The coverage lab is the recorder's worst cases on purpose, so it isn't held to the target. One test waits out a 5 s timeout for a service worker the browser stopped.</sub>
+<!-- /budget -->
 
 - For each app, the budget alternates 5 suite runs with recording off and 5 with it on, after a warm-up. It then records a map, audits a run with one changed file against a ledger of 1,000 audits (about a year of a busy repository), and times `select --timings` writing both reports.
-- The storefront's 9.3% is close to the line: five runs can land a point or two either way, and fifteen gave 8.8%.
-- Selection time is almost all Playwright listing the suite, which niddy needs to see how tests depend on each other. The rest is under 150 ms.
+- The storefront's overhead is close to the line, and five runs can land a point or two either way, so use more (`npm run budget -- 15`) before trusting a small change.
+- CI's runners are slower and noisier than a laptop, so CI measures 10 runs each way. Its table is in the run's summary.
+- Selection time is almost all Playwright listing the suite, which niddy needs to see how tests depend on each other. The rest is under 200 ms.
 
 ## Known limits
 
