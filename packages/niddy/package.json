@@ -1,6 +1,6 @@
 {
   "name": "niddy",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Records which source files each Playwright test runs, picks the tests a change can affect, audits that selection, and explains flaky tests.",
   "keywords": [
     "playwright",
