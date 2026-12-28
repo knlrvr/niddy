@@ -2,7 +2,11 @@
 
 What changed in each published version of niddy. Versions follow [semantic versioning](https://semver.org): before 1.0, a minor version can break things, and says how under **Breaking**.
 
-## Unreleased
+## 0.3.0 (2026-12-27)
+
+**Upgrading**
+
+- A map records the niddy that made it, so after upgrading, pull requests run every test (`map-collector`) until main has a map made by 0.3.0.
 
 **Breaking**
 
