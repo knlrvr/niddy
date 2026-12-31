@@ -23,7 +23,12 @@ niddy records which of your source files each Playwright test actually runs in t
 
 No hosted service, no account. Everything lives in your repository and your CI.
 
-> **Status: prototype (0.2).** Recording, selection, the audit, reports, the GitHub Action and flaky-test analysis all work and are tested against known answers. Expect changes between minor versions. See [Known limits](#known-limits).
+**No AI, either**. Test selection and flake analysis should be explainable: when niddy gives you a result, you should be able to trace why. LLM calls, AI-written analysis and official MCP servers or agent plugins will not be considered.
+
+Of course, you're free to use niddy's output however you like, including with your own AI tools. If you'd rather fork niddy and build an agentic tool, that's ok, too!
+
+
+> **Status: prototype (0.3).** Recording, selection, the audit, reports, the GitHub Action and flaky-test analysis all work and are tested against known answers. Expect changes between minor versions. See [Known limits](#known-limits).
 
 ## Contents
 
