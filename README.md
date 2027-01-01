@@ -276,7 +276,7 @@ Facts true of nearly the same runs are grouped, and the groups are ranked by how
 Environment: worker slot varied, and no value of them tells failing runs from passing ones.
 
 Most likely explanation (strong): click button "Reserve" before response GET /api/member.
-Evidence: 15 of 15 failing runs, 0 of 15 passing runs. q = 4.9e-7; holds in 2 of 2 batches.
+Evidence: 15 of 15 failing runs, 0 of 15 passing runs. q = 3.5e-7; holds in 3 of 3 batches; 5 linked facts.
 ```
 
 With hundreds of candidate facts, some look telling by chance. So each group gets a one-sided Fisher's exact test, the test's groups a Benjamini–Hochberg correction (environment groups among themselves, the rest among themselves), and a label:
@@ -485,7 +485,7 @@ Medians of 5 runs each way, on Apple M4 (10 CPUs, macOS), Chrome 161, Node 22:
 - A file the map doesn't know selects through its importers only if every chain of importers reaches a known file or a test. Otherwise, or if Playwright can't list the suite, everything runs.
 - Browser branches, hooks, serial mode and worker fixtures are found by scanning source text, so one written another way (a feature test on an engine-only API, a fixture from a package) isn't seen. The import scan follows relative imports and tsconfig `paths`, including ones that leave the project, but it doesn't scan the files out there for their own imports. It doesn't follow imports between monorepo packages by name.
 - Whether the project reaches another package is judged from `package.json` dependencies, the map, imports by path and names in the project's code. A package reached some other way, such as a server a CI script starts or a deployed URL, needs a `runEverything` glob.
-- Server code is found by location (route handlers, middleware, `api/`, `server/`, `*.server.*`, unknown Next.js app router files) and by `'use server'`, `server-only` and `getServerSideProps`. A module both sides run is looked up by its browser coverage only.
+- Server code is found by location (route handlers, middleware, `api/`, `server/`, `*.server.*`, unknown Next.js app router files) and by `'use server'`, `server-only` and `getServerSideProps`. Changing a module that server code imports runs everything, unless the import goes through a `'use client'` module. Server code written or placed another way isn't recognised, so a change to a module it shares with the browser selects only the tests that ran it in the browser.
 - Markdown inside the project counts as code unless it's README-style or under `docs/`, because an app can read Markdown on the server. Add globs to `docs` to change that.
 - The build fingerprint covers the bundler's version, its config, the tsconfig it extends and the `build` script. Other build inputs count only if passed to `niddy record` with `--build-env` or `--build-input`.
 

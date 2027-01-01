@@ -103,7 +103,7 @@ npx niddy flake clusters                                         # flaky tests g
 
 ```
 Most likely explanation (strong): click button "Reserve" before response GET /api/member.
-Evidence: 15 of 15 failing runs, 0 of 15 passing runs. q = 4.9e-7; holds in 2 of 2 batches.
+Evidence: 15 of 15 failing runs, 0 of 15 passing runs. q = 3.5e-7; holds in 3 of 3 batches; 5 linked facts.
 ```
 
 Environments (time zone, runner, build and more) are compared first. Each explanation is tested with Fisher's exact test and a Benjamini–Hochberg correction, and labelled *strong*, *suggestive* or *not enough evidence*. niddy says "most likely explanation", never "root cause". See [Explaining flaky tests](https://github.com/knlrvr/niddy#explaining-flaky-tests).
