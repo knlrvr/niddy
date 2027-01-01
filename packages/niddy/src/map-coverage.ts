@@ -191,10 +191,14 @@ export function sourceMapIdentity(link: MapLink, sources: string[]): string {
   return `${link} ${[...kinds].sort().join(' ')}`;
 }
 
-/** A file's modification time and size, or `missing`: enough to tell that a build replaced it. */
+/**
+ * A file's modification time and size, or `missing`: enough to tell that a build replaced it. A
+ * folder is missing too: a script written in a page's HTML has the page's URL, so at `/` its path
+ * is the build directory itself.
+ */
 function fileStamp(file: string): string {
   const stat = fs.statSync(file, { throwIfNoEntry: false });
-  return stat ? `${stat.mtimeMs}:${stat.size}` : 'missing';
+  return stat?.isFile() ? `${stat.mtimeMs}:${stat.size}` : 'missing';
 }
 
 /** Reads a file if it exists. Stamped first, so a change during the read makes the stamp stale. */

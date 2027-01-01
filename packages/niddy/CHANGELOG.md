@@ -2,6 +2,12 @@
 
 What changed in each published version of niddy. Versions follow [semantic versioning](https://semver.org): before 1.0, a minor version can break things, and says how under **Breaking**.
 
+## Unreleased
+
+**Recording**
+
+- A test no longer fails with `EISDIR` when it opens `/`, or another folder of the build, on a page with a script written in its HTML.
+
 ## 0.3.0 (2026-12-27)
 
 **Upgrading**
