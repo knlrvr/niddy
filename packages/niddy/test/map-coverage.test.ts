@@ -232,6 +232,25 @@ describe('CoverageMapper', () => {
     assert.deepEqual(sorted(sets.unmappedScripts), []);
   });
 
+  test("a script written in a page's HTML, whose URL is the page's own, is unmapped", () => {
+    const root = projectRoot();
+    const { url, code } = writeBundle(root, '/assets/app.js', [
+      { code: 'const ready = true;', source: 'src/entry.ts' },
+      { code: 'function app(){go()}', source: 'src/app.ts' },
+    ]);
+    fs.writeFileSync(path.join(root, 'dist/index.html'), '<script>hello()</script>');
+    fs.mkdirSync(path.join(root, 'dist/help'));
+    fs.writeFileSync(path.join(root, 'dist/about.html'), '<script>hello()</script>');
+    // `/` and `/help/` are folders in the build, /about.html is a file, and /cart is a client-side route.
+    const pages = ['/', '/help/', '/about.html', '/cart'].map((p) => `${ORIGIN}${p}`);
+    const sets = mapOne(root, [
+      ...pages.map((page) => ({ url: page, functions: [topLevel('hello()')] })),
+      { url, functions: [topLevel(code), fn('app', span(code, 'function app(){go()}', 1))] },
+    ]);
+    assert.deepEqual(sorted(sets.unmappedScripts), [...pages].sort());
+    assert.deepEqual(sorted(sets.executed), ['src/app.ts'], 'the page\'s other scripts are still mapped');
+  });
+
   test('snapshots added to the same sets are unioned', () => {
     const root = projectRoot();
     const { url, code } = writeBundle(root, '/assets/app.js', [
