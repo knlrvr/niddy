@@ -285,6 +285,41 @@
       "src/lib/unused.ts"
     ]
   },
+  "dedicated web worker, then the page navigates away": {
+    "mustTouch": [
+      "src/checkout.ts",
+      "src/lib/price.ts",
+      "src/workers/tax-worker.ts",
+      "src/main.ts",
+      "src/pages/home.ts"
+    ],
+    "mustExecute": [
+      "src/lib/price.ts",
+      "src/workers/tax-worker.ts",
+      "src/pages/home.ts"
+    ],
+    "mustNotTouch": [
+      "src/products.ts",
+      "src/widget.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "dedicated web worker terminated by the page": {
+    "mustBeIncomplete": true,
+    "mustTouch": [
+      "src/checkout.ts",
+      "src/lib/price.ts"
+    ],
+    "mustExecute": [
+      "src/lib/price.ts"
+    ],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/products.ts",
+      "src/widget.ts",
+      "src/lib/unused.ts"
+    ]
+  },
   "service worker answers a request with app code": {
     "mustTouch": [
       "src/stock.ts",

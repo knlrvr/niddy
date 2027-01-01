@@ -179,6 +179,15 @@ describe('CoverageMapper', () => {
     });
   });
 
+  test('contents() tells a script with project files from a library and from one with no source map', () => {
+    const root = projectRoot();
+    const app = writeBundle(root, '/assets/app.js', [{ code: 'var a = 1;', source: 'src/a.ts' }]);
+    const lib = writeBundle(root, '/assets/lib.js', [{ code: 'var l = 1;', source: 'node_modules/lib/index.js' }]);
+    const bare = writeBundle(root, '/assets/bare.js', [{ code: 'var b = 1;', source: 'src/b.ts' }], { withMap: false });
+    const mapper = new CoverageMapper(path.join(root, 'dist'), root);
+    assert.deepEqual([app.url, lib.url, bare.url, `${ORIGIN}/gone.js`].map((u) => mapper.contents(u)), ['project', 'other', 'unmapped', 'unmapped']);
+  });
+
   describe('scripts that cannot be mapped', () => {
     test('a script with no source map goes to unmappedScripts', () => {
       const root = projectRoot();
@@ -370,6 +379,25 @@ describe('CoverageMapper', () => {
       const result = touched(app, '.next', '/_next/', `${ORIGIN}/_next/static/chunks/page.js`, code);
       assert.deepEqual(result.evaluated, ['src/page.tsx']);
       assert.deepEqual(result.sourceMaps, ['beside webpack://_N_E']);
+    });
+
+    test("a Vite 7 worker's sources, written as if the build directory weren't there, are found", () => {
+      const app = projectRoot();
+      for (const f of ['src/worker.ts', 'src/only-in-worker.ts', 'node_modules/lib/index.js']) {
+        fs.mkdirSync(path.dirname(path.join(app, f)), { recursive: true });
+        fs.writeFileSync(path.join(app, f), '');
+      }
+      const lines = [
+        { code: 'var w = 1;', source: '../src/worker.ts' },
+        { code: 'var o = 1;', source: '../src/only-in-worker.ts' },
+        { code: 'var l = 1;', source: '../node_modules/lib/index.js' },
+        { code: 'var g = 1;', source: '../src/not-on-disk.ts' },
+      ];
+      for (const dist of ['dist', 'dist/client']) {
+        const code = writeRaw(app, `${dist}/assets/worker.js`, lines, 'none');
+        const result = touched(app, dist, '/', `${ORIGIN}/assets/worker.js`, code);
+        assert.deepEqual(result.evaluated, ['src/only-in-worker.ts', 'src/worker.ts'], dist);
+      }
     });
 
     test('an inline data: source map is read', () => {

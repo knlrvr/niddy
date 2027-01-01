@@ -7,6 +7,8 @@ What changed in each published version of niddy. Versions follow [semantic versi
 **Recording**
 
 - A test no longer fails with `EISDIR` when it opens `/`, or another folder of the build, on a page with a script written in its HTML.
+- Code that only runs in a web worker is no longer left out of a complete record. A worker is read before its page navigates away. One the page terminates, or that can't be read, marks the test incomplete if it was built from project code.
+- The source maps Vite 7 writes for workers are read: their paths are a folder short, so the worker's files used to be dropped.
 
 ## 0.3.0 (2026-12-27)
 

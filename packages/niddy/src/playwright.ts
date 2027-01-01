@@ -37,7 +37,7 @@ import { RECORD_SCHEMA, describeAttempt, describeTest, recordFileName } from './
 import { describeEnvironment } from './environment.ts';
 import { runNameFromEnv } from './global-setup.ts';
 import { EventRecorder, resolveEventOptions, type NiddyEventOptions } from './events.ts';
-import { CoverageMapper, type ScriptCoverage } from './map-coverage.ts';
+import { CoverageMapper, type FileSets, type ScriptCoverage } from './map-coverage.ts';
 import { refuseSourcesContent, withoutUrlSecrets } from './privacy.ts';
 import { ServiceWorkerRecorder } from './service-workers.ts';
 import { applyStress, stressFromEnv } from './stress.ts';
@@ -75,6 +75,9 @@ const stress = stressFromEnv();
 const intervention = interventionFromEnv();
 const forceEvents = process.env.NIDDY_EVENTS === '1';
 
+/** A dedicated worker whose last coverage niddy couldn't read: the scripts it's known to have run. */
+type LostWorker = { scripts: string[]; error: string };
+
 interface Recorder {
   start(): Promise<void>;
   snapshot(reason: string): Promise<void>;
@@ -82,7 +85,13 @@ interface Recorder {
   readonly snapshots: { reason: string; scripts: ScriptCoverage[] }[];
   readonly errors: string[];
   closedWithoutSnapshot: boolean;
+  readonly lostWorkers?: LostWorker[];
 }
+
+/** The longest a navigation is held for a worker's coverage. */
+const workerHoldMs = 1000;
+type TrackedWorker = { url: string; scripts: Set<string>; lastRead?: string };
+const describeError = (error: unknown) => (typeof error === 'string' ? error : JSON.stringify(error).slice(0, 200));
 
 class SnapshotRecorder implements Recorder {
   snapshots: { reason: string; scripts: ScriptCoverage[] }[] = [];
@@ -92,8 +101,11 @@ class SnapshotRecorder implements Recorder {
   private lastReason = '';
   // Dedicated workers run in their own V8 isolate. They're reached through the page session with
   // Target.setAutoAttach + sendMessageToTarget, and read with best-effort coverage because
-  // Playwright resumes a new worker before precise coverage could be started in it.
-  private workers = new Set<string>();
+  // Playwright resumes a new worker before precise coverage could be started in it. Keyed by
+  // session ID, with the reason of the last snapshot that read it.
+  private workers = new Map<string, TrackedWorker>();
+  // Judged once the source maps are at hand: see countLostWorkers().
+  lostWorkers: LostWorker[] = [];
   // An out-of-process iframe (a cross-site frame under site isolation) is a V8 isolate of its own,
   // and the page's coverage never includes it. It's attached paused, so precise coverage starts
   // before any of its scripts run. Keyed by session ID, with the reason of the last snapshot that
@@ -102,7 +114,7 @@ class SnapshotRecorder implements Recorder {
   private holdingNavigations?: Promise<void>;
   private attaching = new Set<Promise<void>>();
   private nextId = 1;
-  private pending = new Map<number, (value: { result?: unknown; error?: unknown }) => void>();
+  private pending = new Map<number, { sessionId: string; resolve: (value: { result?: unknown; error?: unknown }) => void }>();
   private page: Page;
 
   constructor(page: Page) {
@@ -116,7 +128,7 @@ class SnapshotRecorder implements Recorder {
   private toTarget(sessionId: string, method: string, params: object = {}) {
     return new Promise<{ result?: unknown; error?: unknown }>((resolve) => {
       const id = this.nextId++;
-      this.pending.set(id, resolve);
+      this.pending.set(id, { sessionId, resolve });
       this.session!.send('Target.sendMessageToTarget', {
         sessionId,
         message: JSON.stringify({ id, method, params }),
@@ -132,16 +144,19 @@ class SnapshotRecorder implements Recorder {
     session.on('Target.receivedMessageFromTarget', (e) => {
       const msg = JSON.parse(e.message) as { id?: number; result?: unknown; error?: unknown };
       if (msg.id !== undefined && this.pending.has(msg.id)) {
-        this.pending.get(msg.id)!(msg);
+        this.pending.get(msg.id)!.resolve(msg);
         this.pending.delete(msg.id);
       }
     });
     session.on('Target.attachedToTarget', (e) => {
       const attach = (async () => {
         if (e.targetInfo.type === 'worker') {
+          const holding = this.holdNavigations().catch((err) => this.errors.push(`holding navigations: ${(err as Error).message}`));
           const enabled = await this.toTarget(e.sessionId, 'Profiler.enable');
-          if (enabled.error) this.errors.push(`worker coverage: ${String(enabled.error)}`);
-          else this.workers.add(e.sessionId);
+          await holding;
+          const { url } = e.targetInfo;
+          if (enabled.error) this.lostWorkers.push({ scripts: [url], error: `worker ${url} coverage: ${describeError(enabled.error)}` });
+          else this.workers.set(e.sessionId, { url, scripts: new Set([url]) });
         } else if (e.targetInfo.type === 'iframe') {
           const enabled = await this.toTarget(e.sessionId, 'Profiler.enable');
           const started = enabled.error
@@ -162,17 +177,29 @@ class SnapshotRecorder implements Recorder {
       void attach.finally(() => this.attaching.delete(attach));
     });
     session.on('Target.detachedFromTarget', (e) => {
-      this.workers.delete(e.sessionId);
+      const worker = this.workers.get(e.sessionId);
       const frame = this.frames.get(e.sessionId);
-      if (!frame) return;
+      this.workers.delete(e.sessionId);
       this.frames.delete(e.sessionId);
-      // A frame that goes away as its page navigates or closes was read just before, like the page.
-      // Any other way (removed by script, or navigated to another site, which swaps its process)
-      // loses whatever ran since the last read, so the recording is flagged.
-      const leaving = frame.lastRead?.startsWith('navigation-start') || closingReasons.has(frame.lastRead ?? '');
-      if (!leaving) {
+      // A target that's gone never answers, so don't wait out the timeout for it.
+      for (const [id, { sessionId, resolve }] of this.pending) {
+        if (sessionId !== e.sessionId) continue;
+        this.pending.delete(id);
+        resolve({ error: 'closed before it answered' });
+      }
+      const target = worker ?? frame;
+      if (!target) return;
+      // A worker or frame that goes away as its page navigates or closes was read just before, like
+      // the page. Any other way (a worker terminated, a frame removed by script or navigated to
+      // another site, which swaps its process) loses whatever ran since the last read, so the
+      // recording is flagged.
+      const leaving = target.lastRead?.startsWith('navigation-start') || closingReasons.has(target.lastRead ?? '');
+      if (leaving) return;
+      if (worker) {
+        this.lostWorkers.push({ scripts: [...worker.scripts], error: `worker ${worker.url} closed before its last coverage was read` });
+      } else {
         this.closedWithoutSnapshot = true;
-        this.errors.push(`${frame.url ? `iframe ${frame.url}` : 'an out-of-process iframe'} closed before its last coverage was read`);
+        this.errors.push(`${target.url ? `iframe ${target.url}` : 'an out-of-process iframe'} closed before its last coverage was read`);
       }
     });
     // Sent together: a session runs its commands in order, so this only saves the round trips.
@@ -199,36 +226,54 @@ class SnapshotRecorder implements Recorder {
       this.errors.push(`${reason}: ${(e as Error).message}`);
     }
     await frames;
-    for (const workerSession of this.workers) {
-      const reply = await this.toTarget(workerSession, 'Profiler.getBestEffortCoverage');
-      const result = (reply.result as { result?: ScriptCoverage[] } | undefined)?.result;
-      if (result) this.snapshots.push({ reason: `${reason} (worker)`, scripts: result });
-      else this.errors.push(`worker snapshot at ${reason}: ${JSON.stringify(reply.error ?? reply).slice(0, 200)}`);
-    }
+    await Promise.all([...this.workers].map(([workerSession, worker]) => this.readWorker(workerSession, worker, reason)));
   }
 
-  // A page's navigation tears its out-of-process iframes down as soon as the new document commits,
-  // well before Playwright's request event could get a snapshot in. So once a page has one, each
-  // main-frame document request is held, in the browser, until the frames have been read. Only the
-  // frames: the page itself answers nothing while its navigation is held, and its coverage
+  // A page's navigation tears its workers and out-of-process iframes down as soon as the new
+  // document commits, well before Playwright's request event could get a snapshot in. So once a page
+  // has one, each main-frame document request is held, in the browser, until they have been read.
+  // Only they are: the page itself answers nothing while its navigation is held, and its coverage
   // survives the navigation anyway (RenderDocument off).
   private holdNavigations() {
     this.holdingNavigations ??= (async () => {
       const session = this.session!;
-      const { frameTree } = await session.send('Page.getFrameTree');
-      const mainFrameId = frameTree.frame.id;
+      // Both are sent at once: a page can navigate moments after its worker starts.
+      const mainFrame = session.send('Page.getFrameTree').then(({ frameTree }) => frameTree.frame.id);
       session.on('Fetch.requestPaused', (e) => {
         void (async () => {
-          if (e.frameId === mainFrameId) {
+          if (e.frameId === (await mainFrame.catch(() => null))) {
             const reason = `navigation-start ${e.request.url}`;
-            await Promise.all([...this.frames].map(([frameSession, frame]) => this.readFrame(frameSession, frame, reason)));
+            await Promise.all([
+              ...[...this.frames].map(([frameSession, frame]) => this.readFrame(frameSession, frame, reason)),
+              // A worker busy computing can't answer, and mustn't hold the app up: past the limit the
+              // navigation goes ahead, and the worker closing unread flags the recording.
+              ...[...this.workers].map(([workerSession, worker]) =>
+                Promise.race([this.readWorker(workerSession, worker, reason), new Promise((resolve) => setTimeout(resolve, workerHoldMs))]),
+              ),
+            ]);
           }
           await session.send('Fetch.continueRequest', { requestId: e.requestId }).catch(() => {});
         })();
       });
-      await session.send('Fetch.enable', { patterns: [{ resourceType: 'Document', requestStage: 'Request' }] });
+      await Promise.all([
+        mainFrame,
+        session.send('Fetch.enable', { patterns: [{ resourceType: 'Document', requestStage: 'Request' }] }),
+      ]);
     })();
     return this.holdingNavigations;
+  }
+
+  private async readWorker(workerSession: string, worker: TrackedWorker, reason: string) {
+    const reply = await this.toTarget(workerSession, 'Profiler.getBestEffortCoverage');
+    const result = (reply.result as { result?: ScriptCoverage[] } | undefined)?.result;
+    if (result) {
+      this.snapshots.push({ reason: `${reason} (worker)`, scripts: result });
+      for (const script of result) if (script.url) worker.scripts.add(script.url);
+      worker.lastRead = reason;
+    } else if (this.workers.has(workerSession)) {
+      // A worker that closed mid-read is flagged by the detach handler instead.
+      this.lostWorkers.push({ scripts: [...worker.scripts], error: `worker ${worker.url} snapshot at ${reason}: ${describeError(reply.error ?? reply)}` });
+    }
   }
 
   private async readFrame(frameSession: string, frame: { url: string; lastRead?: string }, reason: string) {
@@ -376,7 +421,28 @@ async function installRecording(context: BrowserContext, firstPage: Page) {
 type Recording = Awaited<ReturnType<typeof installRecording>>;
 
 /** What a recorder read since the last time it was drained. */
-type Drained = { snapshots: Recorder['snapshots']; errors: string[]; incomplete: boolean };
+type Drained = { snapshots: Recorder['snapshots']; errors: string[]; incomplete: boolean; lostWorkers: LostWorker[] };
+
+/**
+ * Whether a lost worker leaves a test's record incomplete. One that only ran a library, such as
+ * pdf.js's own worker, had no project file to miss. A script with no source map could never have
+ * been recorded, so it's listed as unmapped, like a page's. A worker made from a blob could have
+ * run anything.
+ */
+function countLostWorkers(lost: LostWorker[], mapper: CoverageMapper, sets: FileSets, errors: string[]): boolean {
+  let incomplete = false;
+  for (const { scripts, error } of lost) {
+    const kinds = scripts.map((url) => {
+      const kind = url.startsWith('http') ? mapper.contents(url) : 'project';
+      if (kind === 'unmapped') sets.unmappedScripts.add(url);
+      return kind;
+    });
+    if (!kinds.includes('project')) continue;
+    incomplete = true;
+    errors.push(error);
+  }
+  return incomplete;
+}
 
 /**
  * Contexts made outside the test's own `context` fixture: in `beforeAll` (a page shared by a
@@ -444,7 +510,12 @@ class WorkerContexts {
       for (const rec of all) {
         const snapshots = rec.snapshots.splice(0);
         if (snapshots.length && pageRecorders.includes(rec)) pages++;
-        drained.push({ snapshots, errors: rec.errors.splice(0), incomplete: rec.closedWithoutSnapshot });
+        drained.push({
+          snapshots,
+          errors: rec.errors.splice(0),
+          incomplete: rec.closedWithoutSnapshot,
+          lostWorkers: rec.lostWorkers?.splice(0) ?? [],
+        });
         rec.closedWithoutSnapshot = false;
       }
       // A closed context has nothing more to give once read.
@@ -552,6 +623,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
         snapshotCount += rec.snapshots.length;
         errors.push(...rec.errors);
         if (rec.closedWithoutSnapshot) incomplete = true;
+        if (countLostWorkers(rec.lostWorkers ?? [], mapper, sets, errors)) incomplete = true;
       }
       const shared = await niddyWorkerContexts?.drain();
       for (const part of shared?.drained ?? []) {
@@ -559,6 +631,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
         snapshotCount += part.snapshots.length;
         errors.push(...part.errors);
         if (part.incomplete) incomplete = true;
+        if (countLostWorkers(part.lostWorkers, mapper, sets, errors)) incomplete = true;
       }
 
       const sorted = (s: Set<string>) => [...s].sort();
