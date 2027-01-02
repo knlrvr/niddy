@@ -76,7 +76,7 @@ const stress = stressFromEnv();
 const intervention = interventionFromEnv();
 const forceEvents = process.env.NIDDY_EVENTS === '1';
 
-/** A dedicated or shared worker whose last coverage niddy couldn't read: the scripts it's known to have run. */
+/** A worker whose last coverage niddy couldn't read: the scripts it's known to have run. */
 export type LostWorker = { scripts: string[]; error: string; inline?: InlineWorker };
 
 /**

@@ -7,6 +7,7 @@
 //   at a place whose source map names the library. There's no project file to miss.
 // - Anything else, such as code a page puts together as it runs, could be anyone's: unknown.
 
+import { createHash } from 'node:crypto';
 import type { SourceMapConsumer } from 'source-map-js';
 
 /** What Chrome said of a blob worker's script. */
@@ -25,6 +26,19 @@ type ToTarget = (sessionId: string, method: string, params?: object) => Promise<
 /** A worker as an error names it. A blob's URL is random, and a data: URL holds the code itself. */
 export const workerName = (url: string, kind = 'worker') =>
   url.startsWith('http') ? `${kind} ${url}` : `a ${kind} made from a ${url.startsWith('data:') ? 'data: URL' : 'blob'}`;
+
+/** What a data: URL says of its script, which it holds. A blob's URL says nothing. */
+export function inlineFromUrl(url: string): InlineWorker {
+  const data = /^data:([^,]*),(.*)$/s.exec(url);
+  if (!data) return {};
+  let text: string;
+  try {
+    text = /;base64$/i.test(data[1]) ? Buffer.from(data[2], 'base64').toString('utf8') : decodeURIComponent(data[2]);
+  } catch {
+    return {};
+  }
+  return { hash: createHash('sha256').update(text).digest('hex'), text, sourceMapURL: /\/\/[#@] sourceMappingURL=(\S+)\s*$/.exec(text)?.[1] };
+}
 
 /**
  * Learns what a blob worker's script is from Chrome's debugger, which is only on until it has said,

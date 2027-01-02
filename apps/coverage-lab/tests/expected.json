@@ -386,9 +386,36 @@
     ]
   },
   "service worker stopped before the test ends": {
-    "mustBeIncomplete": true,
     "mustTouch": [
+      "src/stock.ts",
+      "src/sw.ts",
+      "src/sw/stock.ts"
+    ],
+    "mustExecute": [
       "src/stock.ts"
+    ],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/components/header.ts",
+      "src/pages/home.ts",
+      "src/router.ts",
+      "src/pages/cart.ts",
+      "src/pages/about.ts",
+      "src/lib/price.ts",
+      "src/lib/promo.ts",
+      "src/products.ts",
+      "src/checkout.ts",
+      "src/help.ts",
+      "src/widget.ts",
+      "src/workers/tax-worker.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "service worker that stops and starts again": {
+    "mustTouch": [
+      "src/stock.ts",
+      "src/sw.ts",
+      "src/sw/stock.ts"
     ],
     "mustExecute": [
       "src/stock.ts"
@@ -615,6 +642,22 @@
       "src/workers/orders-worker.ts",
       "src/workers/orders-data.ts",
       "src/help.ts"
+    ],
+    "mustExecute": [],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/checkout.ts",
+      "src/workers/tax-worker.ts",
+      "src/lib/unused.ts",
+      "src/workers/clock-worker.ts",
+      "src/workers/clock-data.ts"
+    ]
+  },
+  "shared worker whose page reloads": {
+    "mustTouch": [
+      "src/orders.ts",
+      "src/workers/orders-worker.ts",
+      "src/workers/orders-data.ts"
     ],
     "mustExecute": [],
     "mustNotTouch": [

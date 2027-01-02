@@ -2,7 +2,7 @@
   "name": "@niddy/coverage-lab",
   "private": true,
   "type": "module",
-  "description": "Twenty scenarios with known answers. Proves niddy's recorder catches every file each test ran.",
+  "description": "Scenarios with known answers. Proves niddy's recorder catches every file each test ran.",
   "scripts": {
     "build": "vite build",
     "test": "vite build && playwright test && node scripts/check.mjs && npm run events:check && npm run repro:check",

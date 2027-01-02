@@ -45,7 +45,7 @@ const APPS = {
   shop: { name: 'The storefront', dir: 'apps/shop', build: ['next', 'build'], change: 'src/components/add-to-cart.tsx' },
   site: { name: 'The site', dir: 'apps/site', build: ['vite', 'build'], change: 'src/docs.ts' },
   // The lab is the recorder's worst cases on purpose, so its overhead is shown, not held to the
-  // target: one test waits out the 5 s timeout for a service worker the browser stopped.
+  // target.
   lab: { name: 'The coverage lab', dir: 'apps/coverage-lab', build: ['vite', 'build'], change: 'src/pages/cart.ts', overheadShownOnly: true },
 };
 const writeReadme = args.includes('--readme');
@@ -275,7 +275,7 @@ if (writeReadme) {
     row('One ledger line', cell((r) => kb(r.ledgerLineBytes)).concat('')),
     row('`niddy record`', cell((r) => ms(r.recordMs)).concat('')),
     '',
-    "<sub>*The coverage lab is the recorder's worst cases on purpose, so it isn't held to the target. One test waits out a 5 s timeout for a service worker the browser stopped.</sub>",
+    "<sub>*The coverage lab is the recorder's worst cases on purpose, so it isn't held to the target.</sub>",
     '',
   ].join('\n');
   fs.writeFileSync(readmeFile, readme.replace(block, (_, open, _old, close) => `${open}${table}${close}`));
