@@ -18,6 +18,7 @@ export default defineConfig({
         partners: page('partners'),
         partner: page('partner'),
         inline: page('inline'),
+        orders: page('orders'),
         events: page('events'),
         // The service worker must be served from the site root to control every page, so it
         // keeps a fixed name: /sw.js.

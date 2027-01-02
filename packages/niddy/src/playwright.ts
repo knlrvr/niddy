@@ -11,7 +11,7 @@
 //
 // Recording modes (NIDDY_MODE):
 //   snapshot  (default) raw CDP precise coverage on every page in the context, popups included,
-//             plus dedicated workers, service workers and out-of-process iframes; snapshots at each
+//             plus dedicated, shared and service workers and out-of-process iframes; snapshots at each
 //             navigation, before window.close() and page.close(), and at the end of the test.
 //   naive     page.coverage on the first page, read once at the end. Kept as a baseline.
 //   off       records nothing, for measuring overhead.
@@ -38,9 +38,9 @@ import { describeEnvironment } from './environment.ts';
 import { runNameFromEnv } from './global-setup.ts';
 import { EventRecorder, resolveEventOptions, type NiddyEventOptions } from './events.ts';
 import { CoverageMapper, type FileSets, type ScriptCoverage } from './map-coverage.ts';
-import type { InlineWorker } from './inline-workers.ts';
+import { ContextWorkerRecorder } from './context-workers.ts';
+import { InlineWorkerWatch, workerName, type InlineWorker } from './inline-workers.ts';
 import { refuseSourcesContent, withoutUrlSecrets } from './privacy.ts';
-import { ServiceWorkerRecorder } from './service-workers.ts';
 import { applyStress, stressFromEnv } from './stress.ts';
 import { applyIntervention, interventionFromEnv } from './intervene.ts';
 
@@ -76,8 +76,8 @@ const stress = stressFromEnv();
 const intervention = interventionFromEnv();
 const forceEvents = process.env.NIDDY_EVENTS === '1';
 
-/** A dedicated worker whose last coverage niddy couldn't read: the scripts it's known to have run. */
-type LostWorker = { scripts: string[]; error: string; inline?: InlineWorker };
+/** A dedicated or shared worker whose last coverage niddy couldn't read: the scripts it's known to have run. */
+export type LostWorker = { scripts: string[]; error: string; inline?: InlineWorker };
 
 /**
  * One coverage read. `workerScripts` lists the scripts of a worker, service workers included, whose
@@ -85,7 +85,7 @@ type LostWorker = { scripts: string[]; error: string; inline?: InlineWorker };
  * worker started, so each script's whole bundle counts as loaded. `inline` is set for a worker made
  * from a blob.
  */
-type Snapshot = { reason: string; scripts: ScriptCoverage[]; workerScripts?: string[]; inline?: InlineWorker };
+export type Snapshot = { reason: string; scripts: ScriptCoverage[]; workerScripts?: string[]; inline?: InlineWorker };
 
 interface Recorder {
   start(): Promise<void>;
@@ -100,9 +100,6 @@ interface Recorder {
 /** The longest a navigation is held for a worker's coverage. */
 const workerHoldMs = 1000;
 type TrackedWorker = { url: string; scripts: Set<string>; lastRead?: string; inline?: InlineWorker };
-type ParsedScript = { scriptId: string; url: string; hash: string; sourceMapURL?: string };
-/** A worker as an error names it. A blob's URL is random, and a data: URL holds the code itself. */
-const workerName = (url: string) => (url.startsWith('http') ? `worker ${url}` : `a worker made from a ${url.startsWith('data:') ? 'data: URL' : 'blob'}`);
 const describeError = (error: unknown) => (typeof error === 'string' ? error : JSON.stringify(error).slice(0, 200));
 
 class SnapshotRecorder implements Recorder {
@@ -116,8 +113,7 @@ class SnapshotRecorder implements Recorder {
   // Playwright resumes a new worker before precise coverage could be started in it. Keyed by
   // session ID, with the reason of the last snapshot that read it.
   private workers = new Map<string, TrackedWorker>();
-  // Workers made from a blob, by session ID, from the moment they attach.
-  private inlineWorkers = new Map<string, InlineWorker>();
+  private inlineWorkers = new InlineWorkerWatch((sessionId, method, params) => this.toTarget(sessionId, method, params));
   // Judged once the source maps are at hand: see countLostWorkers().
   lostWorkers: LostWorker[] = [];
   // An out-of-process iframe (a cross-site frame under site isolation) is a V8 isolate of its own,
@@ -157,7 +153,11 @@ class SnapshotRecorder implements Recorder {
     const session = (this.session = await this.page.context().newCDPSession(this.page));
     session.on('Target.receivedMessageFromTarget', (e) => {
       const msg = JSON.parse(e.message) as { id?: number; result?: unknown; error?: unknown; method?: string; params?: unknown };
-      if (msg.method === 'Debugger.scriptParsed') this.scriptParsed(e.sessionId, msg.params as ParsedScript);
+      const reading = this.inlineWorkers.event(e.sessionId, msg.method, msg.params);
+      if (reading) {
+        this.attaching.add(reading);
+        void reading.finally(() => this.attaching.delete(reading));
+      }
       if (msg.id !== undefined && this.pending.has(msg.id)) {
         this.pending.get(msg.id)!.resolve(msg);
         this.pending.delete(msg.id);
@@ -167,14 +167,7 @@ class SnapshotRecorder implements Recorder {
       const attach = (async () => {
         if (e.targetInfo.type === 'worker') {
           const { url } = e.targetInfo;
-          const inline: InlineWorker | undefined = url.startsWith('http') ? undefined : {};
-          if (inline) {
-            // The debugger's scriptParsed event says where the code came from. It's only on until
-            // then, and never stops at a `debugger` statement.
-            this.inlineWorkers.set(e.sessionId, inline);
-            void this.toTarget(e.sessionId, 'Debugger.enable');
-            void this.toTarget(e.sessionId, 'Debugger.setSkipAllPauses', { skip: true });
-          }
+          const inline = this.inlineWorkers.start(e.sessionId, url);
           const holding = this.holdNavigations().catch((err) => this.errors.push(`holding navigations: ${(err as Error).message}`));
           const enabled = await this.toTarget(e.sessionId, 'Profiler.enable');
           await holding;
@@ -203,7 +196,7 @@ class SnapshotRecorder implements Recorder {
       const worker = this.workers.get(e.sessionId);
       const frame = this.frames.get(e.sessionId);
       this.workers.delete(e.sessionId);
-      this.inlineWorkers.delete(e.sessionId);
+      this.inlineWorkers.stop(e.sessionId);
       this.frames.delete(e.sessionId);
       // A target that's gone never answers, so don't wait out the timeout for it.
       for (const [id, { sessionId, resolve }] of this.pending) {
@@ -287,21 +280,6 @@ class SnapshotRecorder implements Recorder {
     return this.holdingNavigations;
   }
 
-  /** Notes what Chrome says of a blob worker's script, and asks for its text. */
-  private scriptParsed(sessionId: string, script: ParsedScript) {
-    const inline = this.inlineWorkers.get(sessionId);
-    if (!inline || inline.hash || script.url.startsWith('http')) return;
-    inline.hash = script.hash;
-    inline.sourceMapURL = script.sourceMapURL || undefined;
-    const read = (async () => {
-      const reply = await this.toTarget(sessionId, 'Debugger.getScriptSource', { scriptId: script.scriptId });
-      inline.text = (reply.result as { scriptSource?: string } | undefined)?.scriptSource;
-      await this.toTarget(sessionId, 'Debugger.disable');
-    })();
-    this.attaching.add(read);
-    void read.finally(() => this.attaching.delete(read));
-  }
-
   private async readWorker(workerSession: string, worker: TrackedWorker, reason: string) {
     const reply = await this.toTarget(workerSession, 'Profiler.getBestEffortCoverage');
     const result = (reply.result as { result?: ScriptCoverage[] } | undefined)?.result;
@@ -369,7 +347,8 @@ class NaiveRecorder implements Recorder {
 
 async function installRecording(context: BrowserContext, firstPage: Page) {
   const recorders = new Map<Page, Promise<Recorder>>();
-  // Service workers belong to the context, not to a page, so they get one recorder of their own.
+  // Service and shared workers belong to the context, not to a page, so they get one recorder of
+  // their own.
   const contextRecorders: Recorder[] = [];
   let pagesSeen = 0;
 
@@ -422,11 +401,11 @@ async function installRecording(context: BrowserContext, firstPage: Page) {
   // None of these depend on each other, and the test body waits for all of them.
   const ready: Promise<unknown>[] = [];
   if (mode === 'snapshot') {
-    const serviceWorkers = new ServiceWorkerRecorder(context, firstPage);
-    contextRecorders.push(serviceWorkers);
-    ready.push(serviceWorkers.start().catch((e) => {
-      serviceWorkers.closedWithoutSnapshot = true;
-      serviceWorkers.errors.push(`service workers: ${(e as Error).message}`);
+    const contextWorkers = new ContextWorkerRecorder(context, firstPage);
+    contextRecorders.push(contextWorkers);
+    ready.push(contextWorkers.start().catch((e) => {
+      contextWorkers.closedWithoutSnapshot = true;
+      contextWorkers.errors.push(`service and shared workers: ${(e as Error).message}`);
     }));
 
     // Pages that close themselves get one last snapshot first.

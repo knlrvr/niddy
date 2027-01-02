@@ -592,5 +592,54 @@
       "src/workers/tax-worker.ts",
       "src/lib/unused.ts"
     ]
+  },
+  "shared worker": {
+    "mustTouch": [
+      "src/orders.ts",
+      "src/workers/orders-worker.ts",
+      "src/workers/orders-data.ts"
+    ],
+    "mustExecute": [],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/checkout.ts",
+      "src/workers/tax-worker.ts",
+      "src/lib/unused.ts",
+      "src/workers/clock-worker.ts",
+      "src/workers/clock-data.ts"
+    ]
+  },
+  "shared worker that closed with its last page": {
+    "mustTouch": [
+      "src/orders.ts",
+      "src/workers/orders-worker.ts",
+      "src/workers/orders-data.ts",
+      "src/help.ts"
+    ],
+    "mustExecute": [],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/checkout.ts",
+      "src/workers/tax-worker.ts",
+      "src/lib/unused.ts",
+      "src/workers/clock-worker.ts",
+      "src/workers/clock-data.ts"
+    ]
+  },
+  "shared worker built into the page": {
+    "mustTouch": [
+      "src/orders.ts",
+      "src/workers/orders-worker.ts",
+      "src/workers/orders-data.ts",
+      "src/workers/clock-worker.ts",
+      "src/workers/clock-data.ts"
+    ],
+    "mustExecute": [],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/checkout.ts",
+      "src/workers/tax-worker.ts",
+      "src/lib/unused.ts"
+    ]
   }
 }
