@@ -1,4 +1,4 @@
-// Nineteen tests, each moving through the app a different way, plus one that fails on its first
+// Twenty tests, each moving through the app a different way, plus one that fails on its first
 // attempt so retries are recorded too. Three more, with site isolation on, are in
 // site-isolation.spec.ts, and four on pages outside the test's own context are in
 // shared-page.spec.ts. The assertions only check the UI; the real check is
@@ -130,14 +130,24 @@ test('service worker answers a request with app code', async ({ page }) => {
   await expect(page.locator('#stock')).toHaveText('7');
 });
 
-// Stopping the service worker before the test ends throws away its coverage. niddy can't record
-// it, so it must flag the test incomplete rather than quietly leave the worker's files out.
+// Stopping the service worker before the test ends throws away its coverage. Its source map still
+// lists every file built into it, so niddy counts them all.
 test('service worker stopped before the test ends', async ({ page }) => {
   await page.goto('/stock.html');
   await expect(page.locator('#stock')).toHaveText('7');
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('ServiceWorker.enable');
   await cdp.send('ServiceWorker.stopAllWorkers');
+});
+
+test('service worker that stops and starts again', async ({ page }) => {
+  await page.goto('/stock.html');
+  await expect(page.locator('#stock')).toHaveText('7');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.stopAllWorkers');
+  const answer = await page.evaluate(async () => (await fetch('/api/stock?sku=rod-9ft')).json());
+  expect(answer).toEqual({ inStock: 3 });
 });
 
 test('reload after running a function', async ({ page }) => {

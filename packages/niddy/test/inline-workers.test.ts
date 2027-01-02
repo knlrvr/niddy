@@ -3,7 +3,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SourceMapConsumer, SourceMapGenerator } from 'source-map-js';
-import { findInlined, isLibraryCode } from '../src/inline-workers.ts';
+import { findInlined, inlineFromUrl, isLibraryCode } from '../src/inline-workers.ts';
 
 const worker = `// a worker\nconst re = /\\d+\\n/;\tconst s = "it's \\"quoted\\" \`here\` \${1}";\n${'onmessage = (e) => postMessage(e.data + 1);\n'.repeat(6)}`;
 const escapeWith = (q: string) =>
@@ -48,4 +48,17 @@ describe('isLibraryCode', () => {
     assert.equal(isLibraryCode(script, mapOf([2, 0, lib], [2, 5, null]), place), false);
     assert.equal(isLibraryCode(script, mapOf([3, 0, lib]), place), false);
   });
+});
+
+test('inlineFromUrl reads the script in a data: URL, and nothing from a blob or a damaged URL', () => {
+  const text = "const s = 'é, 1';\n//# sourceMappingURL=clock-abc.js.map\n";
+  for (const url of [`data:text/javascript;charset=utf-8,${encodeURIComponent(text)}`, `data:text/javascript;base64,${Buffer.from(text).toString('base64')}`]) {
+    const inline = inlineFromUrl(url);
+    assert.equal(inline.text, text);
+    assert.equal(inline.sourceMapURL, 'clock-abc.js.map');
+    assert.ok(inline.hash);
+  }
+  assert.equal(inlineFromUrl('data:text/javascript,postMessage(1)').sourceMapURL, undefined);
+  assert.deepEqual(inlineFromUrl('blob:http://localhost/1234'), {});
+  assert.deepEqual(inlineFromUrl('data:text/javascript,%E0%A4%A'), {});
 });
