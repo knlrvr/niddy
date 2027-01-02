@@ -439,32 +439,32 @@ To remove everything the action saved, delete the `niddy-data` branch. The ledge
 
 ## Performance
 
-`npm run budget` measures niddy's cost on three apps and fails if one misses a target. CI runs it weekly, and on pull requests that change how niddy records or selects. `npm run budget -- --readme` rewrites the table below from a run.
+`npm run budget` measures niddy's cost on three apps and fails if one misses a target. CI runs it weekly, and on pull requests that change how niddy records or selects. `npm run budget -- --readme` rewrites the table below from a run (`-- 15 --readme` for 15 runs each way).
 
 <!-- budget -->
-Medians of 5 runs each way, on Apple M4 (10 CPUs, macOS), Chrome 161, Node 22:
+Medians of 15 runs each way, on Apple M4 (10 CPUs, macOS), Chrome 161, Node 22:
 
 | Measure | Storefront | Site | Coverage lab | Target |
 |---|---|---|---|---|
-| Attempts per run | 85 | 16 | 25 |  |
-| Recording overhead, suite wall time | +9.7% (6.21 → 6.82 s) | +0.2% (2.44 → 2.45 s) | +139.8% (3.80 → 9.10 s)* | under 10%, 15% in CI |
-| Added to a test, median | 28 ms | 12 ms | 8 ms |  |
-| Selection time (`niddy select`, start to finish) | 448 ms | 406 ms | 398 ms | under 5.00 s |
-| of which Playwright's test list | 272 ms | 252 ms | 240 ms |  |
-| Map lookup | 22 ms | 23 ms | 22 ms | under 250 ms |
+| Attempts per run | 85 | 16 | 27 |  |
+| Recording overhead, suite wall time | +9.1% (7.40 → 8.07 s) | +1.9% (2.49 → 2.53 s) | +134.4% (3.96 → 9.29 s)* | under 10%, 15% in CI |
+| Added to a test, median | 34 ms | 16 ms | 12 ms |  |
+| Selection time (`niddy select`, start to finish) | 433 ms | 396 ms | 397 ms | under 5.00 s |
+| of which Playwright's test list | 273 ms | 246 ms | 238 ms |  |
+| Map lookup | 22 ms | 22 ms | 22 ms | under 250 ms |
 | Reading a 1,000-audit ledger | 13 ms | 5 ms | 6 ms |  |
-| Report time (Markdown and HTML) | 6 ms | 3 ms | 3 ms | under 100 ms |
-| Map size per commit, gzipped | 6.2 KB | 1.7 KB | 2.1 KB | under 256 KB |
+| Report time (Markdown and HTML) | 6 ms | 3 ms | 4 ms | under 100 ms |
+| Map size per commit, gzipped | 6.1 KB | 1.7 KB | 2.2 KB | under 256 KB |
 | Maps on `niddy-data` at `keep-maps` 200 | 1.2 MB | 0.3 MB | 0.4 MB |  |
-| One ledger line | 5.7 KB | 1.6 KB | 2.1 KB |  |
-| `niddy record` | 92 ms | 101 ms | 89 ms |  |
+| One ledger line | 5.7 KB | 1.6 KB | 2.3 KB |  |
+| `niddy record` | 115 ms | 95 ms | 87 ms |  |
 
 <sub>*The coverage lab is the recorder's worst cases on purpose, so it isn't held to the target. One test waits out a 5 s timeout for a service worker the browser stopped.</sub>
 <!-- /budget -->
 
-- For each app, the budget alternates 5 suite runs with recording off and 5 with it on, after a warm-up. It then records a map, audits a run with one changed file against a ledger of 1,000 audits (about a year of a busy repository), and times `select --timings` writing both reports.
+- For each app, the budget alternates suite runs with recording off and on, 5 each by default and 15 for this table, after a warm-up. It then records a map, audits a run with one changed file against a ledger of 1,000 audits (about a year of a busy repository), and times `select --timings` writing both reports.
 - The storefront's overhead is close to the line, and five runs can land a point or two either way, so use more (`npm run budget -- 15`) before trusting a small change.
-- CI's runners are slower and noisier than a laptop, so CI measures 10 runs each way and holds overhead to 15%. On GitHub's 4-CPU runners the storefront measured +11.3% (14.79 → 16.45 s), and every run with recording on was slower than every run with it off. The table for each run is in its summary.
+- CI's runners are slower and noisier than a laptop, so CI measures 10 runs each way and holds overhead to 15%. On GitHub's 4-CPU runners the storefront measured +13.6% (18.26 → 20.73 s), and every run with recording on was slower than every run with it off. The table for each run is in its summary.
 - Selection time is almost all Playwright listing the suite, which niddy needs to see how tests depend on each other. The rest is under 200 ms.
 
 ## Known limits

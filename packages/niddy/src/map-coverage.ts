@@ -150,16 +150,18 @@ export class CoverageMapper {
       const repoPath = path.relative(this.projectRoot, f).split(path.sep).join('/');
       return repoPath.startsWith(this.sourcePrefix) ? repoPath : null;
     };
-    if (fs.existsSync(file)) return underPrefix(file);
-    // Vite 7 writes a worker's map as if the build directory weren't there: a map in
-    // dist/assets/ names ../src/x.ts, as one in assets/ would. So a source that isn't on disk is
-    // also looked for with the map's folder cut short from the front.
+    // Vite 7 writes a worker's map as if the build directory weren't there: a map in dist/assets/
+    // names ../src/x.ts, as one in assets/ would, which lands in dist/src/. So a source inside the
+    // build that isn't on disk is also looked for with the map's folder cut short from the front.
     const folders = path.relative(this.projectRoot, mapDir).split(path.sep);
-    while (RELATIVE.test(source) && folders[0] !== '..' && folders.length) {
-      folders.shift();
-      const shorter = path.resolve(this.projectRoot, ...folders, source);
-      const repoPath = underPrefix(shorter);
-      if (repoPath && fs.existsSync(shorter)) return repoPath;
+    const inBuild = folders[0] !== '' && folders[0] !== '..' && file.startsWith(path.join(this.projectRoot, folders[0]) + path.sep);
+    if (inBuild && RELATIVE.test(source) && !fs.existsSync(file)) {
+      while (folders.length) {
+        folders.shift();
+        const shorter = path.resolve(this.projectRoot, ...folders, source);
+        const repoPath = underPrefix(shorter);
+        if (repoPath && fs.existsSync(shorter)) return repoPath;
+      }
     }
     return underPrefix(file);
   }
