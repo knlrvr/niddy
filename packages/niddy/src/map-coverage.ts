@@ -16,7 +16,7 @@ export type ScriptCoverage = { url: string; functions: FunctionCoverage[] };
 
 /**
  * `sourceMap` says how the script's map names project files, when it names any: how the map is
- * linked, and how its paths are written. See sourceMapIdentity().
+ * linked, and how its paths are written. See sourceMapIdentity(). `mappings` are in offset order.
  */
 type LoadedScript = { file: string; length: number; mappings: { offset: number; source: string }[]; sourceMap: string | null } | null;
 
@@ -139,17 +139,31 @@ export class CoverageMapper {
       const topLevel = fn.functionName === '' && fn.ranges[0]?.startOffset === 0;
       for (const r of fn.ranges) ranges.push({ ...r, topLevel });
     }
+    ranges.sort((a, b) => a.startOffset - b.startOffset);
 
+    // The innermost (shortest) range containing a byte decides its count. A big script has hundreds
+    // of thousands of mappings and thousands of ranges, so both are walked once, in order, rather
+    // than compared with each other. `open` holds the ranges entered so far, innermost last. One
+    // that has ended is dropped when it comes last, which is the only place it could be picked.
+    const open: typeof ranges = [];
+    let next = 0;
+    const dropEnded = (offset: number) => {
+      while (open.length && open[open.length - 1].endOffset <= offset) open.pop();
+    };
     for (const m of loaded.mappings) {
-      // The innermost (shortest) range containing this byte decides its count.
-      let best: (typeof ranges)[number] | undefined;
-      for (const r of ranges) {
-        if (r.startOffset <= m.offset && m.offset < r.endOffset) {
-          if (!best || r.endOffset - r.startOffset < best.endOffset - best.startOffset) best = r;
-        }
+      for (; next < ranges.length && ranges[next].startOffset <= m.offset; next++) {
+        const range = ranges[next];
+        dropEnded(range.startOffset);
+        // V8's ranges nest, so a new one goes last, unless it's as long as the one it sits in.
+        const length = range.endOffset - range.startOffset;
+        let at = open.length;
+        while (at > 0 && open[at - 1].endOffset - open[at - 1].startOffset <= length) at--;
+        open.splice(at, 0, range);
       }
-      if (!best || best.count === 0) continue;
-      (best.topLevel ? sets.evaluated : sets.executed).add(m.source);
+      dropEnded(m.offset);
+      const innermost = open[open.length - 1];
+      if (!innermost || innermost.count === 0) continue;
+      (innermost.topLevel ? sets.evaluated : sets.executed).add(m.source);
     }
   }
 
@@ -190,8 +204,11 @@ export class CoverageMapper {
     for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) lineStarts.push(i + 1);
     consumer.eachMapping((m) => {
       const repoPath = m.source && repoPaths.get(m.source);
-      if (repoPath) mappings.push({ offset: lineStarts[m.generatedLine - 1] + m.generatedColumn, source: repoPath });
+      // A map that doesn't match its script can name a line past the end, where no range reaches.
+      if (repoPath) mappings.push({ offset: (lineStarts[m.generatedLine - 1] ?? text.length) + m.generatedColumn, source: repoPath });
     });
+    // Nearly always in order already. addScript() relies on it.
+    mappings.sort((a, b) => a.offset - b.offset);
     return { file, length: text.length, mappings, sourceMap };
   }
 

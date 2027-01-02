@@ -115,6 +115,89 @@ describe('CoverageMapper', () => {
     });
   });
 
+  describe('big scripts, whose mappings and ranges are walked once, in order', () => {
+    /** A script of `length` characters on one line, mapping each offset in `at` to a file of its own. */
+    function writeLine(root: string, length: number, at: number[], extra: { line: number; source: string }[] = []) {
+      const file = path.join(root, 'dist', 'app.js');
+      const gen = new SourceMapGenerator({ file: 'app.js' });
+      const add = (line: number, column: number, source: string) =>
+        gen.addMapping({ generated: { line, column }, original: { line: 1, column: 0 }, source: `../${source}` });
+      for (const offset of at) add(1, offset, `src/${offset}.ts`);
+      for (const { line, source } of extra) add(line, 0, source);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, 'x'.repeat(length));
+      fs.writeFileSync(`${file}.map`, gen.toString());
+      return `${ORIGIN}/app.js`;
+    }
+
+    test('the answer is the one comparing every mapping with every range gives', () => {
+      // A small generator with a fixed seed, so a failure can be run again.
+      let seed = 1;
+      const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+      for (let round = 0; round < 200; round++) {
+        const length = 60;
+        const functions: FunctionCoverage[] = [{ functionName: '', isBlockCoverage: true, ranges: [{ startOffset: 0, endOffset: length, count: random(4) }] }];
+        // Ranges that nest, as V8's do, some of them sharing an edge or a whole range.
+        const fill = (from: number, to: number, depth: number) => {
+          for (let start = from + random(4); start < to && depth < 5; ) {
+            const end = Math.min(to, start + 1 + random(to - from));
+            const range = { startOffset: start, endOffset: end, count: random(3) };
+            if (random(2)) functions.push(fn(`f${start}`, range));
+            else functions[random(functions.length)].ranges.push(range);
+            fill(start, end, depth + 1);
+            start = end + random(3);
+          }
+        };
+        fill(0, length, 0);
+        // V8 lists the script first, then its functions in no order the mapper relies on.
+        functions.push(...functions.splice(1).sort(() => random(3) - 1));
+
+        const executed: string[] = [];
+        const evaluated: string[] = [];
+        const offsets = Array.from({ length }, (_, i) => i);
+        for (const offset of offsets) {
+          const around = functions
+            .flatMap((f) => f.ranges.map((r) => ({ ...r, topLevel: f.functionName === '', size: r.endOffset - r.startOffset })))
+            .filter((r) => r.startOffset <= offset && offset < r.endOffset);
+          const innermost = around.reduce((best, r) => (r.size < best.size ? r : best));
+          if (innermost.count) (innermost.topLevel ? evaluated : executed).push(`src/${offset}.ts`);
+        }
+        const root = projectRoot();
+        const sets = mapOne(root, [{ url: writeLine(root, length, offsets), functions }]);
+        assert.deepEqual(sorted(sets.executed), executed.sort(), `round ${round}`);
+        assert.deepEqual(sorted(sets.evaluated), evaluated.sort(), `round ${round}`);
+      }
+    });
+
+    test("a mapping past the end of the script, from a map that doesn't match it, hides nothing", () => {
+      const root = projectRoot();
+      const url = writeLine(root, 20, [0, 10], [{ line: 9, source: 'src/gone.ts' }]);
+      const sets = mapOne(root, [
+        { url, functions: [topLevel('x'.repeat(20)), fn('f', { startOffset: 10, endOffset: 20, count: 1 })] },
+      ]);
+
+      assert.deepEqual(sorted(sets.executed), ['src/10.ts']);
+      assert.deepEqual(sorted(sets.evaluated), ['src/0.ts']);
+    });
+
+    test('100,000 mappings and 50,000 functions are mapped in well under 2 seconds', () => {
+      const root = projectRoot();
+      const offsets = Array.from({ length: 100_000 }, (_, i) => i * 2);
+      const functions = Array.from({ length: 50_000 }, (_, i) => fn(`f${i}`, { startOffset: i * 4, endOffset: i * 4 + 4, count: i % 2 }));
+      const url = writeLine(root, 200_000, offsets);
+      const mapper = new CoverageMapper(path.join(root, 'dist'), root);
+      // Reads the source map, which isn't what's timed.
+      mapper.addWhole(url, mapper.newFileSets());
+      const sets = mapper.newFileSets();
+      const start = performance.now();
+      mapper.addSnapshot([{ url, functions: [topLevel('x'.repeat(200_000)), ...functions] }], sets);
+      const ms = performance.now() - start;
+
+      assert.equal(sets.executed.size, 50_000);
+      assert.ok(ms < 2000, `took ${Math.round(ms)} ms`);
+    });
+  });
+
   test('only the unnamed range at offset 0 is module top level; an anonymous callback that ran is executed', () => {
     const root = projectRoot();
     const { url, code } = writeBundle(root, '/assets/app.js', [
