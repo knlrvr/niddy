@@ -19,6 +19,54 @@ export type InlineWorker = {
   text?: string;
 };
 
+type ParsedScript = { scriptId: string; url: string; hash: string; sourceMapURL?: string };
+type ToTarget = (sessionId: string, method: string, params?: object) => Promise<{ result?: unknown; error?: unknown }>;
+
+/** A worker as an error names it. A blob's URL is random, and a data: URL holds the code itself. */
+export const workerName = (url: string, kind = 'worker') =>
+  url.startsWith('http') ? `${kind} ${url}` : `a ${kind} made from a ${url.startsWith('data:') ? 'data: URL' : 'blob'}`;
+
+/**
+ * Learns what a blob worker's script is from Chrome's debugger, which is only on until it has said,
+ * and never stops at a `debugger` statement.
+ */
+export class InlineWorkerWatch {
+  private workers = new Map<string, InlineWorker>();
+  private toTarget: ToTarget;
+
+  constructor(toTarget: ToTarget) {
+    this.toTarget = toTarget;
+  }
+
+  /** Starts on a worker that just attached. Returns nothing for one whose script has a URL. */
+  start(sessionId: string, url: string): InlineWorker | undefined {
+    if (url.startsWith('http')) return undefined;
+    const inline: InlineWorker = {};
+    this.workers.set(sessionId, inline);
+    void this.toTarget(sessionId, 'Debugger.enable');
+    void this.toTarget(sessionId, 'Debugger.setSkipAllPauses', { skip: true });
+    return inline;
+  }
+
+  /** Takes a worker's event. Returns the work left to do, if it was the one waited for. */
+  event(sessionId: string, method: string | undefined, params: unknown): Promise<void> | undefined {
+    const inline = this.workers.get(sessionId);
+    const script = params as ParsedScript;
+    if (method !== 'Debugger.scriptParsed' || !inline || inline.hash || script.url.startsWith('http')) return undefined;
+    inline.hash = script.hash;
+    inline.sourceMapURL = script.sourceMapURL || undefined;
+    return (async () => {
+      const reply = await this.toTarget(sessionId, 'Debugger.getScriptSource', { scriptId: script.scriptId });
+      inline.text = (reply.result as { scriptSource?: string } | undefined)?.scriptSource;
+      await this.toTarget(sessionId, 'Debugger.disable');
+    })();
+  }
+
+  stop(sessionId: string): void {
+    this.workers.delete(sessionId);
+  }
+}
+
 // A string in a built script is written with escapes the worker's text doesn't have, in any of three
 // kinds of quotes. Without these characters the two are the same: backslashes and line breaks, and
 // the letters that stand for white space after a backslash.

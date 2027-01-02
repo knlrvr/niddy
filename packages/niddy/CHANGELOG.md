@@ -9,6 +9,7 @@ What changed in each published version of niddy. Versions follow [semantic versi
 - A test no longer fails with `EISDIR` when it opens `/`, or another folder of the build, on a page with a script written in its HTML.
 - Code that only runs in a web worker is no longer left out of a complete record. A worker is read before its page navigates away. Every project file built into a web or service worker counts as loaded, because Chrome can forget a worker's startup code, and a page can terminate a worker before it's read. If a worker that can load more code closes unread, the test is marked incomplete.
 - Workers made from a blob are traced to the build. Project files in one Vite inlined (`?worker&inline`) count as loaded, one a library carries in its own code is left out, and any other marks the test incomplete. They used to be left out without a word.
+- Shared workers are recorded. Code that only ran in one used to be left out of a record that looked complete.
 - The source maps Vite 7 writes for workers are read: their paths are a folder short, so the worker's files used to be dropped.
 
 ## 0.3.0 (2026-12-27)
