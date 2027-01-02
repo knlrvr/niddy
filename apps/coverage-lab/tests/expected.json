@@ -549,5 +549,48 @@
       "src/checkout.ts",
       "src/lib/unused.ts"
     ]
+  },
+  "web worker built into the page": {
+    "mustTouch": [
+      "src/inline.ts",
+      "src/workers/knot-worker.ts",
+      "src/workers/knots.ts"
+    ],
+    "mustExecute": [],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/checkout.ts",
+      "src/workers/tax-worker.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "web worker built into the page, terminated by it": {
+    "mustTouch": [
+      "src/inline.ts",
+      "src/workers/knot-worker.ts",
+      "src/workers/knots.ts"
+    ],
+    "mustExecute": [],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/checkout.ts",
+      "src/workers/tax-worker.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "web worker whose code the page puts together as it runs": {
+    "mustBeIncomplete": true,
+    "mustTouch": [
+      "src/inline.ts",
+      "src/workers/knot-worker.ts",
+      "src/workers/knots.ts"
+    ],
+    "mustExecute": [],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/checkout.ts",
+      "src/workers/tax-worker.ts",
+      "src/lib/unused.ts"
+    ]
   }
 }

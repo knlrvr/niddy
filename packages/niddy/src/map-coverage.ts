@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SourceMapConsumer } from 'source-map-js';
+import { findInlined, isLibraryCode, type InlineWorker } from './inline-workers.ts';
 
 export type Range = { startOffset: number; endOffset: number; count: number };
 export type FunctionCoverage = { functionName: string; isBlockCoverage: boolean; ranges: Range[] };
@@ -36,6 +37,8 @@ export type FileSets = {
  */
 export class CoverageMapper {
   private cache = new Map<string, CacheEntry>();
+  // Chrome's hashes of blob workers' scripts found to be a library's.
+  private libraryWorkers = new Set<string>();
   // Where a bundler's root (Turbopack's [project], webpack's context) sits on disk, once found.
   private bundlerRoots = new Map<string, string>();
   private distDir: string;
@@ -94,6 +97,39 @@ export class CoverageMapper {
     const loaded = this.load(url);
     // Read again rather than kept: lost workers are rare, and a script can be megabytes.
     return !!loaded?.sourceMap && loadsOtherScripts(fs.readFileSync(loaded.file, 'utf8'));
+  }
+
+  /**
+   * Counts the project files in a worker made from a blob as loaded, as addWhole() does for one with
+   * a URL. Returns `loads-more` if it has project files and could load others, or `unknown` if
+   * nothing says where its code came from. See inline-workers.ts.
+   */
+  addInlineWorker(worker: InlineWorker, sets: FileSets): 'whole' | 'loads-more' | 'unknown' {
+    // The scripts read so far: the page that made the worker ran one of them.
+    const files = [...this.cache.values()].flatMap(({ loaded }) => (loaded ? [loaded.file] : []));
+    const name = worker.sourceMapURL;
+    if (name && !name.startsWith('data:')) {
+      for (const dir of new Set(files.map((file) => path.dirname(file)))) {
+        const mapFile = path.resolve(dir, decodeURIComponent(name));
+        if (!fs.statSync(mapFile, { throwIfNoEntry: false })?.isFile()) continue;
+        const sources = new SourceMapConsumer(fs.readFileSync(mapFile, 'utf8')).sources.filter(Boolean);
+        const repoPaths = sources.map((source) => this.repoPath(source, path.dirname(mapFile))).filter((p) => p !== null);
+        for (const repoPath of repoPaths) sets.evaluated.add(repoPath);
+        return repoPaths.length && (worker.text === undefined || loadsOtherScripts(worker.text)) ? 'loads-more' : 'whole';
+      }
+    }
+    if (worker.hash && this.libraryWorkers.has(worker.hash)) return 'whole';
+    if (!worker.hash || worker.text === undefined) return 'unknown';
+    for (const file of files) {
+      const script = fs.readFileSync(file, 'utf8');
+      const place = findInlined(worker.text, script);
+      const map = place && readSourceMap(file, script, new Map());
+      if (!place || !map) continue;
+      if (!isLibraryCode(script, new SourceMapConsumer(map.json), place)) return 'unknown';
+      this.libraryWorkers.add(worker.hash);
+      return 'whole';
+    }
+    return 'unknown';
   }
 
   private addScript(script: ScriptCoverage, loaded: NonNullable<LoadedScript>, sets: FileSets): void {
