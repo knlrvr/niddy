@@ -447,17 +447,17 @@ Medians of 15 runs each way, on Apple M4 (10 CPUs, macOS), Chrome 161, Node 22:
 | Measure | Storefront | Site | Coverage lab | Target |
 |---|---|---|---|---|
 | Attempts per run | 85 | 16 | 37 |  |
-| Recording overhead, suite wall time | +6.0% (6.66 → 7.06 s) | +0.1% (2.43 → 2.43 s) | +5.8% (5.03 → 5.32 s)* | under 10%, 15% in CI |
-| Added to a test, median | 25 ms | 15 ms | 6 ms |  |
-| Selection time (`niddy select`, start to finish) | 439 ms | 404 ms | 407 ms | under 5.00 s |
-| of which Playwright's test list | 272 ms | 244 ms | 245 ms |  |
-| Map lookup | 24 ms | 23 ms | 22 ms | under 250 ms |
+| Recording overhead, suite wall time | +8.5% (6.28 → 6.81 s) | +1.9% (2.39 → 2.43 s) | +6.4% (4.98 → 5.30 s)* | under 10%, 15% in CI |
+| Added to a test, median | 25 ms | 11 ms | 6 ms |  |
+| Selection time (`niddy select`, start to finish) | 437 ms | 387 ms | 395 ms | under 5.00 s |
+| of which Playwright's test list | 272 ms | 241 ms | 245 ms |  |
+| Map lookup | 23 ms | 22 ms | 22 ms | under 250 ms |
 | Reading a 1,000-audit ledger | 13 ms | 5 ms | 7 ms |  |
 | Report time (Markdown and HTML) | 6 ms | 3 ms | 4 ms | under 100 ms |
-| Map size per commit, gzipped | 6.1 KB | 1.7 KB | 2.7 KB | under 256 KB |
+| Map size per commit, gzipped | 6.1 KB | 1.7 KB | 2.8 KB | under 256 KB |
 | Maps on `niddy-data` at `keep-maps` 200 | 1.2 MB | 0.3 MB | 0.5 MB |  |
 | One ledger line | 5.7 KB | 1.6 KB | 2.8 KB |  |
-| `niddy record` | 99 ms | 93 ms | 92 ms |  |
+| `niddy record` | 89 ms | 87 ms | 88 ms |  |
 
 <sub>*The coverage lab is the recorder's worst cases on purpose, so it isn't held to the target.</sub>
 <!-- /budget -->

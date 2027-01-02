@@ -12,6 +12,7 @@ What changed in each published version of niddy. Versions follow [semantic versi
 - Every project file built into a shared worker a test starts counts as loaded. Code that only ran in one used to be left out of a record that looked complete.
 - A service worker the browser stops before the test ends no longer costs the test 5 seconds and marks it incomplete. Its project files count as loaded from its source map, as for other workers.
 - The source maps Vite 7 writes for workers are read: their paths are a folder short, so the worker's files used to be dropped.
+- Recording is much faster on apps with big bundles. Working out which files a test ran took up to a second for each read of a page's coverage, and now takes a few milliseconds.
 
 ## 0.3.0 (2026-12-27)
 
