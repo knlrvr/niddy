@@ -38,6 +38,7 @@ import { describeEnvironment } from './environment.ts';
 import { runNameFromEnv } from './global-setup.ts';
 import { EventRecorder, resolveEventOptions, type NiddyEventOptions } from './events.ts';
 import { CoverageMapper, type FileSets, type ScriptCoverage } from './map-coverage.ts';
+import type { InlineWorker } from './inline-workers.ts';
 import { refuseSourcesContent, withoutUrlSecrets } from './privacy.ts';
 import { ServiceWorkerRecorder } from './service-workers.ts';
 import { applyStress, stressFromEnv } from './stress.ts';
@@ -76,14 +77,15 @@ const intervention = interventionFromEnv();
 const forceEvents = process.env.NIDDY_EVENTS === '1';
 
 /** A dedicated worker whose last coverage niddy couldn't read: the scripts it's known to have run. */
-type LostWorker = { scripts: string[]; error: string };
+type LostWorker = { scripts: string[]; error: string; inline?: InlineWorker };
 
 /**
  * One coverage read. `workerScripts` lists the scripts of a worker, service workers included, whose
  * coverage is best-effort: after a garbage collection it no longer has code that ran once, as the
- * worker started, so each script's whole bundle counts as loaded.
+ * worker started, so each script's whole bundle counts as loaded. `inline` is set for a worker made
+ * from a blob.
  */
-type Snapshot = { reason: string; scripts: ScriptCoverage[]; workerScripts?: string[] };
+type Snapshot = { reason: string; scripts: ScriptCoverage[]; workerScripts?: string[]; inline?: InlineWorker };
 
 interface Recorder {
   start(): Promise<void>;
@@ -97,7 +99,10 @@ interface Recorder {
 
 /** The longest a navigation is held for a worker's coverage. */
 const workerHoldMs = 1000;
-type TrackedWorker = { url: string; scripts: Set<string>; lastRead?: string };
+type TrackedWorker = { url: string; scripts: Set<string>; lastRead?: string; inline?: InlineWorker };
+type ParsedScript = { scriptId: string; url: string; hash: string; sourceMapURL?: string };
+/** A worker as an error names it. A blob's URL is random, and a data: URL holds the code itself. */
+const workerName = (url: string) => (url.startsWith('http') ? `worker ${url}` : `a worker made from a ${url.startsWith('data:') ? 'data: URL' : 'blob'}`);
 const describeError = (error: unknown) => (typeof error === 'string' ? error : JSON.stringify(error).slice(0, 200));
 
 class SnapshotRecorder implements Recorder {
@@ -111,6 +116,8 @@ class SnapshotRecorder implements Recorder {
   // Playwright resumes a new worker before precise coverage could be started in it. Keyed by
   // session ID, with the reason of the last snapshot that read it.
   private workers = new Map<string, TrackedWorker>();
+  // Workers made from a blob, by session ID, from the moment they attach.
+  private inlineWorkers = new Map<string, InlineWorker>();
   // Judged once the source maps are at hand: see countLostWorkers().
   lostWorkers: LostWorker[] = [];
   // An out-of-process iframe (a cross-site frame under site isolation) is a V8 isolate of its own,
@@ -149,7 +156,8 @@ class SnapshotRecorder implements Recorder {
   async start() {
     const session = (this.session = await this.page.context().newCDPSession(this.page));
     session.on('Target.receivedMessageFromTarget', (e) => {
-      const msg = JSON.parse(e.message) as { id?: number; result?: unknown; error?: unknown };
+      const msg = JSON.parse(e.message) as { id?: number; result?: unknown; error?: unknown; method?: string; params?: unknown };
+      if (msg.method === 'Debugger.scriptParsed') this.scriptParsed(e.sessionId, msg.params as ParsedScript);
       if (msg.id !== undefined && this.pending.has(msg.id)) {
         this.pending.get(msg.id)!.resolve(msg);
         this.pending.delete(msg.id);
@@ -158,12 +166,20 @@ class SnapshotRecorder implements Recorder {
     session.on('Target.attachedToTarget', (e) => {
       const attach = (async () => {
         if (e.targetInfo.type === 'worker') {
+          const { url } = e.targetInfo;
+          const inline: InlineWorker | undefined = url.startsWith('http') ? undefined : {};
+          if (inline) {
+            // The debugger's scriptParsed event says where the code came from. It's only on until
+            // then, and never stops at a `debugger` statement.
+            this.inlineWorkers.set(e.sessionId, inline);
+            void this.toTarget(e.sessionId, 'Debugger.enable');
+            void this.toTarget(e.sessionId, 'Debugger.setSkipAllPauses', { skip: true });
+          }
           const holding = this.holdNavigations().catch((err) => this.errors.push(`holding navigations: ${(err as Error).message}`));
           const enabled = await this.toTarget(e.sessionId, 'Profiler.enable');
           await holding;
-          const { url } = e.targetInfo;
-          if (enabled.error) this.lostWorkers.push({ scripts: [url], error: `worker ${url} coverage: ${describeError(enabled.error)}` });
-          else this.workers.set(e.sessionId, { url, scripts: new Set([url]) });
+          if (enabled.error) this.lostWorkers.push({ scripts: [url], error: `${workerName(url)} coverage: ${describeError(enabled.error)}`, inline });
+          else this.workers.set(e.sessionId, { url, scripts: new Set([url]), inline });
         } else if (e.targetInfo.type === 'iframe') {
           const enabled = await this.toTarget(e.sessionId, 'Profiler.enable');
           const started = enabled.error
@@ -187,6 +203,7 @@ class SnapshotRecorder implements Recorder {
       const worker = this.workers.get(e.sessionId);
       const frame = this.frames.get(e.sessionId);
       this.workers.delete(e.sessionId);
+      this.inlineWorkers.delete(e.sessionId);
       this.frames.delete(e.sessionId);
       // A target that's gone never answers, so don't wait out the timeout for it.
       for (const [id, { sessionId, resolve }] of this.pending) {
@@ -203,7 +220,7 @@ class SnapshotRecorder implements Recorder {
       const leaving = target.lastRead?.startsWith('navigation-start') || closingReasons.has(target.lastRead ?? '');
       if (leaving) return;
       if (worker) {
-        this.lostWorkers.push({ scripts: [...worker.scripts], error: `worker ${worker.url} closed before its last coverage was read` });
+        this.lostWorkers.push({ scripts: [...worker.scripts], error: `${workerName(worker.url)} closed before its last coverage was read`, inline: worker.inline });
       } else {
         this.closedWithoutSnapshot = true;
         this.errors.push(`${target.url ? `iframe ${target.url}` : 'an out-of-process iframe'} closed before its last coverage was read`);
@@ -270,16 +287,31 @@ class SnapshotRecorder implements Recorder {
     return this.holdingNavigations;
   }
 
+  /** Notes what Chrome says of a blob worker's script, and asks for its text. */
+  private scriptParsed(sessionId: string, script: ParsedScript) {
+    const inline = this.inlineWorkers.get(sessionId);
+    if (!inline || inline.hash || script.url.startsWith('http')) return;
+    inline.hash = script.hash;
+    inline.sourceMapURL = script.sourceMapURL || undefined;
+    const read = (async () => {
+      const reply = await this.toTarget(sessionId, 'Debugger.getScriptSource', { scriptId: script.scriptId });
+      inline.text = (reply.result as { scriptSource?: string } | undefined)?.scriptSource;
+      await this.toTarget(sessionId, 'Debugger.disable');
+    })();
+    this.attaching.add(read);
+    void read.finally(() => this.attaching.delete(read));
+  }
+
   private async readWorker(workerSession: string, worker: TrackedWorker, reason: string) {
     const reply = await this.toTarget(workerSession, 'Profiler.getBestEffortCoverage');
     const result = (reply.result as { result?: ScriptCoverage[] } | undefined)?.result;
     if (result) {
       for (const script of result) if (script.url) worker.scripts.add(script.url);
-      this.snapshots.push({ reason: `${reason} (worker)`, scripts: result, workerScripts: [...worker.scripts] });
+      this.snapshots.push({ reason: `${reason} (worker)`, scripts: result, workerScripts: [...worker.scripts], inline: worker.inline });
       worker.lastRead = reason;
     } else if (this.workers.has(workerSession)) {
       // A worker that closed mid-read is flagged by the detach handler instead.
-      this.lostWorkers.push({ scripts: [...worker.scripts], error: `worker ${worker.url} snapshot at ${reason}: ${describeError(reply.error ?? reply)}` });
+      this.lostWorkers.push({ scripts: [...worker.scripts], error: `${workerName(worker.url)} snapshot at ${reason}: ${describeError(reply.error ?? reply)}`, inline: worker.inline });
     }
   }
 
@@ -430,23 +462,31 @@ type Recording = Awaited<ReturnType<typeof installRecording>>;
 /** What a recorder read since the last time it was drained. */
 type Drained = { snapshots: Recorder['snapshots']; errors: string[]; incomplete: boolean; lostWorkers: LostWorker[] };
 
-function addSnapshot(snap: Snapshot, mapper: CoverageMapper, sets: FileSets): void {
+/** Adds a read to a test's files, and returns whether it leaves the record incomplete. */
+function addSnapshot(snap: Snapshot, mapper: CoverageMapper, sets: FileSets, errors: string[]): boolean {
   mapper.addSnapshot(snap.scripts, sets);
   for (const url of snap.workerScripts ?? []) if (url.startsWith('http')) mapper.addWhole(url, sets);
+  // Until its script is parsed, a worker has run nothing.
+  const ran = snap.inline && (snap.inline.hash || snap.scripts.some((script) => !script.url.startsWith('http')));
+  if (!ran || mapper.addInlineWorker(snap.inline!, sets) !== 'unknown') return false;
+  const error = "a worker made from a blob ran code that isn't in the build";
+  if (!errors.includes(error)) errors.push(error);
+  return true;
 }
 
 /**
  * Makes up for workers whose last coverage was lost, and returns whether the record is incomplete
  * all the same. A worker's source map lists every project file built into it, so they all count as
- * loaded. That isn't enough for one that can load more code, or that was made from a blob, whose
- * code niddy never sees.
+ * loaded. That isn't enough for one that can load more code, or that was made from a blob niddy
+ * can't trace to the build.
  */
 function countLostWorkers(lost: LostWorker[], mapper: CoverageMapper, sets: FileSets, errors: string[]): boolean {
   let incomplete = false;
-  for (const { scripts, error } of lost) {
+  for (const { scripts, error, inline } of lost) {
     const urls = scripts.filter((url) => url.startsWith('http'));
     for (const url of urls) mapper.addWhole(url, sets);
-    if (urls.length === scripts.length && !urls.some((url) => mapper.canLoadMore(url))) continue;
+    const known = !inline || mapper.addInlineWorker(inline, sets) === 'whole';
+    if (known && !urls.some((url) => mapper.canLoadMore(url))) continue;
     incomplete = true;
     errors.push(error);
   }
@@ -628,7 +668,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
       const all = [...(await Promise.all(recorders.values())), ...contextRecorders];
       await Promise.all(all.map((rec) => rec.finish()));
       for (const rec of all) {
-        for (const snap of rec.snapshots) addSnapshot(snap, mapper, sets);
+        for (const snap of rec.snapshots) if (addSnapshot(snap, mapper, sets, errors)) incomplete = true;
         snapshotCount += rec.snapshots.length;
         errors.push(...rec.errors);
         if (rec.closedWithoutSnapshot) incomplete = true;
@@ -636,7 +676,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
       }
       const shared = await niddyWorkerContexts?.drain();
       for (const part of shared?.drained ?? []) {
-        for (const snap of part.snapshots) addSnapshot(snap, mapper, sets);
+        for (const snap of part.snapshots) if (addSnapshot(snap, mapper, sets, errors)) incomplete = true;
         snapshotCount += part.snapshots.length;
         errors.push(...part.errors);
         if (part.incomplete) incomplete = true;

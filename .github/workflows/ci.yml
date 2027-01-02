@@ -58,7 +58,7 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: '1'
 
-      # The coverage lab is left out: two of its tests are incomplete by design. Its check scans
+      # The coverage lab is left out: some of its tests are incomplete by design. Its check scans
       # its records for source code itself. Each app saves a map first, so the doctor's privacy
       # check covers maps as well as records.
       - name: niddy doctor on the site and the storefront
