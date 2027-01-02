@@ -17,7 +17,7 @@ export type ScriptCoverage = { url: string; functions: FunctionCoverage[] };
  * `sourceMap` says how the script's map names project files, when it names any: how the map is
  * linked, and how its paths are written. See sourceMapIdentity().
  */
-type LoadedScript = { length: number; mappings: { offset: number; source: string }[]; sourceMap: string | null } | null;
+type LoadedScript = { file: string; length: number; mappings: { offset: number; source: string }[]; sourceMap: string | null } | null;
 
 /** A loaded script, and the state of the files it was read from. */
 type CacheEntry = { loaded: LoadedScript; stamps: Map<string, string> };
@@ -72,11 +72,28 @@ export class CoverageMapper {
     }
   }
 
-  /** Whether a script was built from project files, only from others (a library), or has no source map. */
-  contents(url: string): 'project' | 'other' | 'unmapped' {
+  /**
+   * Counts every project file built into a script as loaded, for a worker's script: best-effort
+   * coverage can forget code that ran once, as the worker started, and a worker can close before
+   * it's read. At worst that picks an extra test.
+   */
+  addWhole(url: string, sets: FileSets): void {
     const loaded = this.load(url);
-    if (!loaded) return 'unmapped';
-    return loaded.sourceMap ? 'project' : 'other';
+    if (!loaded) {
+      // No source map, so its coverage couldn't have been mapped either.
+      sets.unmappedScripts.add(url);
+      return;
+    }
+    if (!loaded.sourceMap) return;
+    sets.sourceMaps.add(loaded.sourceMap);
+    for (const m of loaded.mappings) sets.evaluated.add(m.source);
+  }
+
+  /** Whether a script has project files and can load other scripts, which its own map doesn't list. */
+  canLoadMore(url: string): boolean {
+    const loaded = this.load(url);
+    // Read again rather than kept: lost workers are rare, and a script can be megabytes.
+    return !!loaded?.sourceMap && loadsOtherScripts(fs.readFileSync(loaded.file, 'utf8'));
   }
 
   private addScript(script: ScriptCoverage, loaded: NonNullable<LoadedScript>, sets: FileSets): void {
@@ -130,7 +147,7 @@ export class CoverageMapper {
       if (repoPath) repoPaths.set(source, repoPath);
     }
     // Decoding the mappings is slow, and a framework chunk has no project source to look for.
-    if (repoPaths.size === 0) return { length: text.length, mappings, sourceMap: null };
+    if (repoPaths.size === 0) return { file, length: text.length, mappings, sourceMap: null };
     const sourceMap = sourceMapIdentity(map.link, [...repoPaths.keys()]);
 
     const lineStarts = [0];
@@ -139,7 +156,7 @@ export class CoverageMapper {
       const repoPath = m.source && repoPaths.get(m.source);
       if (repoPath) mappings.push({ offset: lineStarts[m.generatedLine - 1] + m.generatedColumn, source: repoPath });
     });
-    return { length: text.length, mappings, sourceMap };
+    return { file, length: text.length, mappings, sourceMap };
   }
 
   /** A source map's source as a project path under the source prefix, or null. */
@@ -188,6 +205,16 @@ export class CoverageMapper {
     // Vite and most bundlers write sources relative to the map file.
     return path.resolve(mapDir, source);
   }
+}
+
+/**
+ * Whether a script's text has an import, static or dynamic, or uses importScripts. Asking only for
+ * its type, as Emscripten's output does to tell where it runs, doesn't count. Text in a string can
+ * match too, which errs on the safe side.
+ */
+export function loadsOtherScripts(text: string): boolean {
+  const code = text.replace(/typeof\s+importScripts\b/g, '');
+  return /\bimportScripts\b|\bimport\s*(?:\/\*[\s\S]*?\*\/\s*)?[({*"'`]|\bimport\s+[\w$]|\bfrom\s*["']/.test(code);
 }
 
 const RELATIVE = /^\.\.?\//;

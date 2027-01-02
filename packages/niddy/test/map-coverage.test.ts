@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SourceMapGenerator } from 'source-map-js';
-import { CoverageMapper, type FileSets, type FunctionCoverage, type Range, type ScriptCoverage } from '../src/map-coverage.ts';
+import { CoverageMapper, loadsOtherScripts, type FileSets, type FunctionCoverage, type Range, type ScriptCoverage } from '../src/map-coverage.ts';
 
 const ORIGIN = 'http://localhost:4173';
 const roots: string[] = [];
@@ -179,13 +179,32 @@ describe('CoverageMapper', () => {
     });
   });
 
-  test('contents() tells a script with project files from a library and from one with no source map', () => {
+  // For a worker's script, whose coverage can be lost or leave startup code out.
+  test('addWhole() counts every project file in a script, and canLoadMore() says if there can be others', () => {
     const root = projectRoot();
-    const app = writeBundle(root, '/assets/app.js', [{ code: 'var a = 1;', source: 'src/a.ts' }]);
-    const lib = writeBundle(root, '/assets/lib.js', [{ code: 'var l = 1;', source: 'node_modules/lib/index.js' }]);
-    const bare = writeBundle(root, '/assets/bare.js', [{ code: 'var b = 1;', source: 'src/b.ts' }], { withMap: false });
-    const mapper = new CoverageMapper(path.join(root, 'dist'), root);
-    assert.deepEqual([app.url, lib.url, bare.url, `${ORIGIN}/gone.js`].map((u) => mapper.contents(u)), ['project', 'other', 'unmapped', 'unmapped']);
+    const lib = { code: 'var l = 1;', source: 'node_modules/lib/index.js' };
+    const whole = (name: string, lines: Line[], options?: { withMap: boolean }) => {
+      const { url } = writeBundle(root, `/assets/${name}.js`, lines, options);
+      const mapper = new CoverageMapper(path.join(root, 'dist'), root);
+      const sets = mapper.newFileSets();
+      mapper.addWhole(url, sets);
+      return { files: sorted(sets.evaluated), more: mapper.canLoadMore(url), unmapped: sets.unmappedScripts.size };
+    };
+    const a = { code: 'function a() {}', source: 'src/a.ts' };
+    const b = { code: 'function b() {}', source: 'src/b.ts' };
+    assert.deepEqual(whole('app', [a, lib, b]), { files: ['src/a.ts', 'src/b.ts'], more: false, unmapped: 0 });
+    assert.deepEqual(whole('lazy', [a, { code: 'import("./more.js")', source: 'src/b.ts' }]), { files: ['src/a.ts', 'src/b.ts'], more: true, unmapped: 0 });
+    assert.deepEqual(whole('lib', [{ ...lib, code: 'import("./more.js")' }]), { files: [], more: false, unmapped: 0 }, 'a library');
+    assert.deepEqual(whole('bare', [a], { withMap: false }), { files: [], more: false, unmapped: 1 });
+  });
+
+  test('loadsOtherScripts() finds imports and importScripts, not a check for importScripts', () => {
+    for (const code of ['import("./x.js")', 'await import(/* webpackIgnore: true */ u)', 'import /* x */ ("./x.js")', 'import"./x.js";', "import{a}from'./x.js';", 'import * as x from "./x.js"', 'import x from "./x.js"', 'export{a}from"./x.js"', 'importScripts("x.js")', 'self.importScripts.apply(self,u)']) {
+      assert.equal(loadsOtherScripts(code), true, code);
+    }
+    for (const code of ['var w=typeof importScripts=="function"', 'const u=import.meta.url', 'var important=1;reimport(2)', 'Array.from([1])']) {
+      assert.equal(loadsOtherScripts(code), false, code);
+    }
   });
 
   describe('scripts that cannot be mapped', () => {

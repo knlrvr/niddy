@@ -147,7 +147,7 @@ npx niddy flake clusters</code></pre>
             <li>Chromium only. Firefox and WebKit have no coverage API, so tests niddy picks in Chromium run in every browser.</li>
             <li>niddy turns off Chrome's RenderDocument feature, which throws coverage away on navigation. Compare your suite's results with and without it.</li>
             <li>Browser code only. Server code, such as Next.js server components, isn't recorded, so a change to it runs everything.</li>
-            <li>Shared workers, and workers or frames inside a cross-site iframe, aren't recorded yet. A service worker the browser stops mid-test, or a web worker the page terminates, can't be fully read, so that test is marked incomplete.</li>
+            <li>Shared workers, and workers or frames inside a cross-site iframe, aren't recorded yet. A service worker the browser stops mid-test can't be fully read, so that test is marked incomplete. So is one whose page terminates a web worker that can load more code.</li>
             <li>Recording added about 9% to the run time of a Next.js suite in niddy's own measurements.</li>
             <li>In a monorepo, a change in another package selects nothing unless your project depends on it, imports it, names it in its code, or ran its files. A package your tests reach another way, such as a server a CI script starts, needs a <code>runEverything</code> glob.</li>
             <li>Tested with Vite apps and a Next.js App Router app built with Turbopack.</li>
