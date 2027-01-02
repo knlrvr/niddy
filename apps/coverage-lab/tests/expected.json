@@ -56,7 +56,8 @@
       "src/lib/price.ts",
       "src/components/header.ts",
       "src/widget.ts",
-      "src/workers/tax-worker.ts"
+      "src/workers/tax-worker.ts",
+      "src/workers/tax-rates.ts"
     ],
     "mustExecute": [
       "src/pages/home.ts",
@@ -272,7 +273,26 @@
     "mustTouch": [
       "src/checkout.ts",
       "src/lib/price.ts",
+      "src/workers/tax-worker.ts",
+      "src/workers/tax-rates.ts"
+    ],
+    "mustExecute": [
+      "src/lib/price.ts",
       "src/workers/tax-worker.ts"
+    ],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/products.ts",
+      "src/widget.ts",
+      "src/lib/unused.ts"
+    ]
+  },
+  "dedicated web worker after garbage collection": {
+    "mustTouch": [
+      "src/checkout.ts",
+      "src/lib/price.ts",
+      "src/workers/tax-worker.ts",
+      "src/workers/tax-rates.ts"
     ],
     "mustExecute": [
       "src/lib/price.ts",
@@ -291,7 +311,8 @@
       "src/lib/price.ts",
       "src/workers/tax-worker.ts",
       "src/main.ts",
-      "src/pages/home.ts"
+      "src/pages/home.ts",
+      "src/workers/tax-rates.ts"
     ],
     "mustExecute": [
       "src/lib/price.ts",
@@ -305,10 +326,11 @@
     ]
   },
   "dedicated web worker terminated by the page": {
-    "mustBeIncomplete": true,
     "mustTouch": [
       "src/checkout.ts",
-      "src/lib/price.ts"
+      "src/lib/price.ts",
+      "src/workers/tax-worker.ts",
+      "src/workers/tax-rates.ts"
     ],
     "mustExecute": [
       "src/lib/price.ts"
@@ -317,6 +339,21 @@
       "src/main.ts",
       "src/products.ts",
       "src/widget.ts",
+      "src/lib/unused.ts",
+      "src/workers/depot-worker.ts",
+      "src/workers/depots.ts"
+    ]
+  },
+  "dedicated web worker that loads more code, terminated by the page": {
+    "mustBeIncomplete": true,
+    "mustTouch": [
+      "src/checkout.ts",
+      "src/workers/depot-worker.ts"
+    ],
+    "mustExecute": [],
+    "mustNotTouch": [
+      "src/main.ts",
+      "src/products.ts",
       "src/lib/unused.ts"
     ]
   },

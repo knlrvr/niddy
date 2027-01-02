@@ -5,7 +5,8 @@
 // watches for service_worker targets in this test's context. Browser-level auto-attach only works
 // in flatten mode, which Playwright's CDPSession can't address, so each worker is attached to
 // explicitly as soon as it's created and read with best-effort coverage, as dedicated workers
-// are. Best-effort coverage keeps counts from before the attach, so startup code is counted too.
+// are. Best-effort coverage keeps counts from before the attach. It can lose startup code to garbage
+// collection, so each script is also passed on to be counted whole (Snapshot in playwright.ts).
 //
 // As a safety net, Playwright's own list of the context's service workers is compared with the
 // ones recorded: any it saw that niddy didn't record marks the test incomplete.
@@ -21,7 +22,7 @@ type Reply = { result?: unknown; error?: unknown };
 type TargetInfo = { targetId: string; type: string; url: string; browserContextId?: string };
 
 export class ServiceWorkerRecorder {
-  snapshots: { reason: string; scripts: ScriptCoverage[] }[] = [];
+  snapshots: { reason: string; scripts: ScriptCoverage[]; workerScripts: string[] }[] = [];
   errors: string[] = [];
   closedWithoutSnapshot = false;
   private context: BrowserContext;
@@ -112,7 +113,8 @@ export class ServiceWorkerRecorder {
       const reply = await this.toTarget(sessionId, 'Profiler.getBestEffortCoverage');
       const scripts = (reply.result as { result?: ScriptCoverage[] } | undefined)?.result;
       if (scripts) {
-        this.snapshots.push({ reason: `${reason} (service worker)`, scripts });
+        const workerScripts = [...new Set([url, ...scripts.map((s) => s.url)])];
+        this.snapshots.push({ reason: `${reason} (service worker)`, scripts, workerScripts });
       } else {
         this.closedWithoutSnapshot = true;
         this.errors.push(`service worker ${url} at ${reason}: ${JSON.stringify(reply.error ?? reply).slice(0, 200)}`);

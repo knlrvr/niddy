@@ -1,4 +1,4 @@
-// Eighteen tests, each moving through the app a different way, plus one that fails on its first
+// Nineteen tests, each moving through the app a different way, plus one that fails on its first
 // attempt so retries are recorded too. Three more, with site isolation on, are in
 // site-isolation.spec.ts, and four on pages outside the test's own context are in
 // shared-page.spec.ts. The assertions only check the UI; the real check is
@@ -109,12 +109,20 @@ test('dedicated web worker, then the page navigates away', async ({ page }) => {
   await expect(page.locator('#welcome')).toBeVisible();
 });
 
-// A worker the page terminates takes its coverage with it. niddy can't record it, so it must flag
-// the test incomplete rather than quietly leave the worker's files out.
+// A worker the page terminates takes its coverage with it. Its source map still lists every file
+// built into it, so niddy counts them all.
 test('dedicated web worker terminated by the page', async ({ page }) => {
   await page.goto('/checkout.html');
   await expect(page.locator('#tax')).toHaveText('$6.86');
   await page.click('#stop-tax');
+});
+
+// This one loaded more code before it was terminated, which its own source map doesn't list. niddy
+// can't tell what it ran, so it must flag the test incomplete.
+test('dedicated web worker that loads more code, terminated by the page', async ({ page }) => {
+  await page.goto('/checkout.html');
+  await page.click('#find-depot');
+  await expect(page.locator('#depot')).toHaveText('Harbour Street');
 });
 
 test('service worker answers a request with app code', async ({ page }) => {

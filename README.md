@@ -446,18 +446,18 @@ Medians of 15 runs each way, on Apple M4 (10 CPUs, macOS), Chrome 161, Node 22:
 
 | Measure | Storefront | Site | Coverage lab | Target |
 |---|---|---|---|---|
-| Attempts per run | 85 | 16 | 27 |  |
-| Recording overhead, suite wall time | +9.1% (7.40 → 8.07 s) | +1.9% (2.49 → 2.53 s) | +134.4% (3.96 → 9.29 s)* | under 10%, 15% in CI |
-| Added to a test, median | 34 ms | 16 ms | 12 ms |  |
-| Selection time (`niddy select`, start to finish) | 433 ms | 396 ms | 397 ms | under 5.00 s |
-| of which Playwright's test list | 273 ms | 246 ms | 238 ms |  |
+| Attempts per run | 85 | 16 | 29 |  |
+| Recording overhead, suite wall time | +7.4% (6.94 → 7.45 s) | +2.2% (2.39 → 2.44 s) | +120.3% (4.47 → 9.84 s)* | under 10%, 15% in CI |
+| Added to a test, median | 27 ms | 14 ms | 11 ms |  |
+| Selection time (`niddy select`, start to finish) | 432 ms | 396 ms | 388 ms | under 5.00 s |
+| of which Playwright's test list | 272 ms | 240 ms | 239 ms |  |
 | Map lookup | 22 ms | 22 ms | 22 ms | under 250 ms |
 | Reading a 1,000-audit ledger | 13 ms | 5 ms | 6 ms |  |
-| Report time (Markdown and HTML) | 6 ms | 3 ms | 4 ms | under 100 ms |
-| Map size per commit, gzipped | 6.1 KB | 1.7 KB | 2.2 KB | under 256 KB |
-| Maps on `niddy-data` at `keep-maps` 200 | 1.2 MB | 0.3 MB | 0.4 MB |  |
-| One ledger line | 5.7 KB | 1.6 KB | 2.3 KB |  |
-| `niddy record` | 115 ms | 95 ms | 87 ms |  |
+| Report time (Markdown and HTML) | 5 ms | 3 ms | 4 ms | under 100 ms |
+| Map size per commit, gzipped | 6.1 KB | 1.7 KB | 2.3 KB | under 256 KB |
+| Maps on `niddy-data` at `keep-maps` 200 | 1.2 MB | 0.3 MB | 0.5 MB |  |
+| One ledger line | 5.7 KB | 1.6 KB | 2.4 KB |  |
+| `niddy record` | 105 ms | 86 ms | 99 ms |  |
 
 <sub>*The coverage lab is the recorder's worst cases on purpose, so it isn't held to the target. One test waits out a 5 s timeout for a service worker the browser stopped.</sub>
 <!-- /budget -->
@@ -474,7 +474,7 @@ Medians of 15 runs each way, on Apple M4 (10 CPUs, macOS), Chrome 161, Node 22:
 - Playwright 1.61 or later. On 1.56 event recording never hears from the page, and through 1.60 `flake repro --latency` leaves most requests without the latency; CI runs the suites at 1.61 on Node 22 to keep that floor true. `niddy doctor` names an older Playwright, and `select --run` and `flake repro` refuse to run on one, though a whole-suite run still works.
 - Chromium only: coverage comes from the Chrome DevTools Protocol. niddy turns off Chrome's RenderDocument feature during tests, because it discards a page's coverage on navigation.
 - Browser code only. Next.js server components never reach the browser, so they're never in a record.
-- A web worker the page terminates can't be read at the end, so a test that does that is marked incomplete and always runs, unless the worker held no project code. The code in a worker made from a blob, such as Vite's `?worker&inline`, isn't recorded, and neither are shared workers; neither marks the test incomplete yet.
+- Every project file built into a web or service worker counts as touched, whether or not it ran, which can select an extra test: Chrome can forget a worker's startup code, and a page can terminate a worker before niddy reads it. If a terminated worker could load other scripts, or was made from a blob, the test is marked incomplete and always runs. The code in a worker made from a blob, such as Vite's `?worker&inline`, isn't recorded, and neither are shared workers. Neither marks the test incomplete yet, except a blob's worker that closes before the end.
 - Coverage is per function: if a minifier inlines a small module into a function that ran, the module counts as run.
 - Recording adds about 9% to the storefront suite and about 20 ms per test, so a suite of very short tests pays more in proportion.
 - Pages made outside the test's own context, such as one a serial group shares from `beforeAll`, are recorded, but whatever runs in them between tests goes to the next test's record. Selection runs such groups whole anyway.
@@ -522,7 +522,7 @@ npm run demo                       # build the site, run its suite with niddy, p
 | [`packages/niddy`](packages/niddy) | The package: the Playwright fixture (`niddy/playwright`), the config helper (`niddy/config`) and the `niddy` CLI. TypeScript that Node runs directly, built to `dist/` for publishing and for the apps. |
 | [`apps/site`](apps/site) | niddy's website and its first real test suite, run selectively in CI and through the action in shadow mode. Its landing page shows the storefront's real map and selections. |
 | [`apps/shop`](apps/shop) | A Next.js storefront (22 routes, 85 tests) with 44 injected faults that selection must catch, and six planted flakes Explain must explain. |
-| [`apps/coverage-lab`](apps/coverage-lab) | 26 tests with hand-checked answers: navigations, web and service workers, cross-site iframes, shared pages and retries. Proves the recorder is complete, or says when it isn't. |
+| [`apps/coverage-lab`](apps/coverage-lab) | 28 tests with hand-checked answers: navigations, web and service workers, cross-site iframes, shared pages and retries. Proves the recorder is complete, or says when it isn't. |
 | [`scripts/budget.mjs`](scripts/budget.mjs) | The [performance budget](#performance). |
 
 | Check | Command |

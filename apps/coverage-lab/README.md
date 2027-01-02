@@ -1,6 +1,6 @@
 # Coverage lab
 
-A small Vite app (a tackle shop) with twenty-six Playwright tests whose answers are known. Twenty-one move through the app a different way each: full-page navigation, client-side routes with lazy imports, popups that close themselves or that the test closes, same-origin, cross-origin and cross-site iframes, a web worker, a service worker, a reload and a back navigation. Three of them need coverage niddy can't read (a service worker stopped before the end, a web worker the page terminates, an iframe removed by the page), so the right answer is a recording flagged incomplete. One test fails on its first attempt and passes on its retry, to prove every attempt gets its own record. Four use pages that don't come from the test's own `page` fixture: a serial group shares one page made in `beforeAll` (`tests/shared-page.spec.ts`), and a test makes and closes a context of its own.
+A small Vite app (a tackle shop) with twenty-eight Playwright tests whose answers are known. Twenty-three move through the app a different way each: full-page navigation, client-side routes with lazy imports, popups that close themselves or that the test closes, same-origin, cross-origin and cross-site iframes, a web worker, a service worker, a reload and a back navigation. Three of them need coverage niddy can't read (a service worker stopped before the end, a web worker that loads more code and is then terminated, an iframe removed by the page), so the right answer is a recording flagged incomplete. One test fails on its first attempt and passes on its retry, to prove every attempt gets its own record. Four use pages that don't come from the test's own `page` fixture: a serial group shares one page made in `beforeAll` (`tests/shared-page.spec.ts`), and a test makes and closes a context of its own.
 
 A second preview server on port 4175 serves the cross-origin frames: as `localhost:4175` (another origin, same site) and as `127.0.0.1:4175` (another site). `tests/site-isolation.spec.ts` runs its tests with `--site-per-process`, as desktop Chrome does, so the cross-site frame gets a process of its own.
 
@@ -17,7 +17,7 @@ The lab exists so every change to the recorder can be checked against ground tru
 ```sh
 npm install                       # from the repo root (also builds niddy)
 npx playwright install chromium   # or set CHROME_PATH to an installed Chrome
-npm test -w apps/coverage-lab     # one run with niddy's defaults; fails unless 26 of 26 match, then the events and repro checks
+npm test -w apps/coverage-lab     # one run with niddy's defaults; fails unless 28 of 28 match, then the events and repro checks
 npm run events:check -w apps/coverage-lab  # the event recording suite on its own
 npm run repro:check -w apps/coverage-lab   # niddy flake repro on a coin flip
 npm run prove -w apps/coverage-lab  # three configurations side by side
@@ -31,11 +31,11 @@ Playwright 1.66.1, Chromium 161 (headless shell), Vite 8, macOS, one worker:
 
 | Configuration | Complete recordings |
 | --- | --- |
-| `naive`: one coverage read at the end of each test | 10 of 26 |
-| `keep-render-document`: per-page snapshots, Chrome's RenderDocument left on | 20 of 26 |
-| `snapshot`: niddy's defaults, with `niddyChromiumArgs` | 26 of 26 |
+| `naive`: one coverage read at the end of each test | 10 of 28 |
+| `keep-render-document`: per-page snapshots, Chrome's RenderDocument left on | 22 of 28 |
+| `snapshot`: niddy's defaults, with `niddyChromiumArgs` | 28 of 28 |
 
-With `fullyParallel: true` and two workers (`prove:parallel`), niddy's defaults record 26 of 26, three runs in a row. Each run counts only if Playwright's report shows both worker slots in use. The retried test runs in a third worker process, which Playwright starts after a failure. The serial group stays in one worker, as Playwright runs it.
+With `fullyParallel: true` and two workers (`prove:parallel`), niddy's defaults record 28 of 28, three runs in a row. Each run counts only if Playwright's report shows both worker slots in use. The retried test runs in a third worker process, which Playwright starts after a failure. The serial group stays in one worker, as Playwright runs it.
 
 The retry test passes in all three configurations. The naive configuration fails both service worker tests, all three out-of-process iframe tests and all four tests on pages outside the test's own context: it never sees them, and doesn't flag the test either. With RenderDocument left on, those four pass: they don't depend on it. Iframes that share the page's process pass in every configuration. On the original ten navigation scenarios the results match the earlier run on Chrome for Testing 158 and Linux: 7, 6 and 10 of 10.
 
@@ -44,7 +44,9 @@ The retry test passes in all three configurations. The naive configuration fails
 1. **Chrome's RenderDocument feature discards a page's coverage on navigation.** Launching Chrome with `--disable-features=RenderDocument` (exported as `niddyChromiumArgs`) keeps it. Turning off BackForwardCache or ProactivelySwapBrowsingInstance instead made no difference.
 2. **A page answers nothing while its navigation is held.** Pausing a main-frame navigation (with `page.route()`, or CDP `Fetch`) and then calling `Profiler.takePreciseCoverage` on the page never returns. Its out-of-process iframes do answer, which is what finding 7 relies on.
 3. **Same-origin popups share a V8 isolate with their opener.** Starting coverage for the popup resets the shared counters, so niddy reads every open page before starting a new one.
-4. **Dedicated workers are read with best-effort coverage.** Playwright resumes new workers itself, so a worker can run before precise coverage starts. A navigation ends the page's workers before Playwright's request event can get a read in, and the record used to lose their files and still look complete. So once a page has a worker, niddy holds each main-frame document request until the worker is read (60 of 60 on four workers), for at most a second: one busy computing can't answer. A worker that closes unread, because the page terminated it or it was busy, flags the test incomplete, unless its source map names no project file.
+4. **Dedicated workers are read with best-effort coverage.** Playwright resumes new workers itself, so a worker can run before precise coverage starts. A navigation ends the page's workers before Playwright's request event can get a read in, and the record used to lose their files and still look complete. So once a page has a worker, niddy holds each main-frame document request until the worker is read (60 of 60 on four workers), for at most a second: one busy computing can't answer. A worker that closes unread, because the page terminated it or it was busy, is made up for from its source map, as below. If its script can load others (an import, or `importScripts`), or it was made from a blob, that isn't enough to go on, and the test is flagged incomplete.
+
+   Best-effort coverage also forgets. After a garbage collection, a classic worker's coverage no longer lists code that ran once, as it started, so a file of constants went missing from a record that looked complete. Starting precise coverage once attached is no way out: it drops what already ran. So every project file built into a web or service worker counts as loaded, and its coverage only tells which functions ran (`tests/worker-gc.spec.ts`).
 5. **Minification blurs "executed" and "evaluated".** Small functions called once get inlined. Selection works per file on "touched" (either one), so this doesn't affect it.
 6. **Service workers belong to the browser, not the page.** Page-level auto-attach never reaches them, and browser-level auto-attach only works in flatten mode, which Playwright's `CDPSession` can't address. niddy discovers each service worker in the test's context as it's created, attaches to it, and reads best-effort coverage, which keeps counts from before the attach. Playwright's own list of service workers is the safety net: one niddy didn't record flags the test incomplete. A worker the browser stops before the test ends loses its counts, and Chrome sends no event when that happens, so niddy notices when the read times out (5 s) and flags the test incomplete.
 
@@ -63,7 +65,7 @@ Chrome 161.0.8219.4 (headless shell), Playwright 1.66.1, macOS 27.3 on arm64:
 | Suite | Tests | Same result, off and on |
 | --- | --- | --- |
 | site | 16 | 16 |
-| lab | 26 | 26 |
+| lab | 28 | 28 |
 
 No test behaved differently (run again with the web worker tests added). The retried lab test failed then passed in every round of both configurations, as designed. The switch did take effect: with RenderDocument on, the site's "quickstart is one click from the landing page, and back" test loses `src/docs.ts` from its record.
 

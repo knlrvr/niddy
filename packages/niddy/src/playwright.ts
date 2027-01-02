@@ -78,11 +78,18 @@ const forceEvents = process.env.NIDDY_EVENTS === '1';
 /** A dedicated worker whose last coverage niddy couldn't read: the scripts it's known to have run. */
 type LostWorker = { scripts: string[]; error: string };
 
+/**
+ * One coverage read. `workerScripts` lists the scripts of a worker, service workers included, whose
+ * coverage is best-effort: after a garbage collection it no longer has code that ran once, as the
+ * worker started, so each script's whole bundle counts as loaded.
+ */
+type Snapshot = { reason: string; scripts: ScriptCoverage[]; workerScripts?: string[] };
+
 interface Recorder {
   start(): Promise<void>;
   snapshot(reason: string): Promise<void>;
   finish(): Promise<void>;
-  readonly snapshots: { reason: string; scripts: ScriptCoverage[] }[];
+  readonly snapshots: Snapshot[];
   readonly errors: string[];
   closedWithoutSnapshot: boolean;
   readonly lostWorkers?: LostWorker[];
@@ -94,7 +101,7 @@ type TrackedWorker = { url: string; scripts: Set<string>; lastRead?: string };
 const describeError = (error: unknown) => (typeof error === 'string' ? error : JSON.stringify(error).slice(0, 200));
 
 class SnapshotRecorder implements Recorder {
-  snapshots: { reason: string; scripts: ScriptCoverage[] }[] = [];
+  snapshots: Snapshot[] = [];
   errors: string[] = [];
   closedWithoutSnapshot = false;
   private session?: CDPSession;
@@ -267,8 +274,8 @@ class SnapshotRecorder implements Recorder {
     const reply = await this.toTarget(workerSession, 'Profiler.getBestEffortCoverage');
     const result = (reply.result as { result?: ScriptCoverage[] } | undefined)?.result;
     if (result) {
-      this.snapshots.push({ reason: `${reason} (worker)`, scripts: result });
       for (const script of result) if (script.url) worker.scripts.add(script.url);
+      this.snapshots.push({ reason: `${reason} (worker)`, scripts: result, workerScripts: [...worker.scripts] });
       worker.lastRead = reason;
     } else if (this.workers.has(workerSession)) {
       // A worker that closed mid-read is flagged by the detach handler instead.
@@ -297,7 +304,7 @@ class SnapshotRecorder implements Recorder {
 }
 
 class NaiveRecorder implements Recorder {
-  snapshots: { reason: string; scripts: ScriptCoverage[] }[] = [];
+  snapshots: Snapshot[] = [];
   errors: string[] = [];
   closedWithoutSnapshot = false;
   private page: Page;
@@ -423,21 +430,23 @@ type Recording = Awaited<ReturnType<typeof installRecording>>;
 /** What a recorder read since the last time it was drained. */
 type Drained = { snapshots: Recorder['snapshots']; errors: string[]; incomplete: boolean; lostWorkers: LostWorker[] };
 
+function addSnapshot(snap: Snapshot, mapper: CoverageMapper, sets: FileSets): void {
+  mapper.addSnapshot(snap.scripts, sets);
+  for (const url of snap.workerScripts ?? []) if (url.startsWith('http')) mapper.addWhole(url, sets);
+}
+
 /**
- * Whether a lost worker leaves a test's record incomplete. One that only ran a library, such as
- * pdf.js's own worker, had no project file to miss. A script with no source map could never have
- * been recorded, so it's listed as unmapped, like a page's. A worker made from a blob could have
- * run anything.
+ * Makes up for workers whose last coverage was lost, and returns whether the record is incomplete
+ * all the same. A worker's source map lists every project file built into it, so they all count as
+ * loaded. That isn't enough for one that can load more code, or that was made from a blob, whose
+ * code niddy never sees.
  */
 function countLostWorkers(lost: LostWorker[], mapper: CoverageMapper, sets: FileSets, errors: string[]): boolean {
   let incomplete = false;
   for (const { scripts, error } of lost) {
-    const kinds = scripts.map((url) => {
-      const kind = url.startsWith('http') ? mapper.contents(url) : 'project';
-      if (kind === 'unmapped') sets.unmappedScripts.add(url);
-      return kind;
-    });
-    if (!kinds.includes('project')) continue;
+    const urls = scripts.filter((url) => url.startsWith('http'));
+    for (const url of urls) mapper.addWhole(url, sets);
+    if (urls.length === scripts.length && !urls.some((url) => mapper.canLoadMore(url))) continue;
     incomplete = true;
     errors.push(error);
   }
@@ -619,7 +628,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
       const all = [...(await Promise.all(recorders.values())), ...contextRecorders];
       await Promise.all(all.map((rec) => rec.finish()));
       for (const rec of all) {
-        for (const snap of rec.snapshots) mapper.addSnapshot(snap.scripts, sets);
+        for (const snap of rec.snapshots) addSnapshot(snap, mapper, sets);
         snapshotCount += rec.snapshots.length;
         errors.push(...rec.errors);
         if (rec.closedWithoutSnapshot) incomplete = true;
@@ -627,7 +636,7 @@ export const test = base.extend<NiddyOptions & { niddyCoverage: void }, NiddyWor
       }
       const shared = await niddyWorkerContexts?.drain();
       for (const part of shared?.drained ?? []) {
-        for (const snap of part.snapshots) mapper.addSnapshot(snap.scripts, sets);
+        for (const snap of part.snapshots) addSnapshot(snap, mapper, sets);
         snapshotCount += part.snapshots.length;
         errors.push(...part.errors);
         if (part.incomplete) incomplete = true;
