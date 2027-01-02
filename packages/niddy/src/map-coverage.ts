@@ -72,6 +72,13 @@ export class CoverageMapper {
     }
   }
 
+  /** Whether a script was built from project files, only from others (a library), or has no source map. */
+  contents(url: string): 'project' | 'other' | 'unmapped' {
+    const loaded = this.load(url);
+    if (!loaded) return 'unmapped';
+    return loaded.sourceMap ? 'project' : 'other';
+  }
+
   private addScript(script: ScriptCoverage, loaded: NonNullable<LoadedScript>, sets: FileSets): void {
     // The script's top-level "function" spans the whole file; everything else is a real function or block.
     const ranges: (Range & { topLevel: boolean })[] = [];
@@ -139,8 +146,24 @@ export class CoverageMapper {
   private repoPath(source: string, mapDir: string): string | null {
     const file = this.sourceFile(source, mapDir);
     if (!file) return null;
-    const repoPath = path.relative(this.projectRoot, file).split(path.sep).join('/');
-    return repoPath.startsWith(this.sourcePrefix) ? repoPath : null;
+    const underPrefix = (f: string) => {
+      const repoPath = path.relative(this.projectRoot, f).split(path.sep).join('/');
+      return repoPath.startsWith(this.sourcePrefix) ? repoPath : null;
+    };
+    // Vite 7 writes a worker's map as if the build directory weren't there: a map in dist/assets/
+    // names ../src/x.ts, as one in assets/ would, which lands in dist/src/. So a source inside the
+    // build that isn't on disk is also looked for with the map's folder cut short from the front.
+    const folders = path.relative(this.projectRoot, mapDir).split(path.sep);
+    const inBuild = folders[0] !== '' && folders[0] !== '..' && file.startsWith(path.join(this.projectRoot, folders[0]) + path.sep);
+    if (inBuild && RELATIVE.test(source) && !fs.existsSync(file)) {
+      while (folders.length) {
+        folders.shift();
+        const shorter = path.resolve(this.projectRoot, ...folders, source);
+        const repoPath = underPrefix(shorter);
+        if (repoPath && fs.existsSync(shorter)) return repoPath;
+      }
+    }
+    return underPrefix(file);
   }
 
   private sourceFile(source: string, mapDir: string): string | null {
@@ -166,6 +189,8 @@ export class CoverageMapper {
     return path.resolve(mapDir, source);
   }
 }
+
+const RELATIVE = /^\.\.?\//;
 
 // A bundler URL: scheme, root, and the path after the root.
 const BUNDLER_URL = /^([a-z][a-z0-9+.-]*):\/\/\/?(\[[^\]]+\]|[^/]*)\/(.*)$/i;

@@ -11,3 +11,6 @@ worker.onmessage = (event: MessageEvent<number>) => {
   document.getElementById('tax')!.textContent = formatPrice(event.data);
 };
 worker.postMessage(subtotal);
+
+// Ends the worker for good: whatever it ran since niddy last read it can't be read any more.
+document.getElementById('stop-tax')!.addEventListener('click', () => worker.terminate());

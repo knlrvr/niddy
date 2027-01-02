@@ -1,4 +1,4 @@
-// Sixteen tests, each moving through the app a different way, plus one that fails on its first
+// Eighteen tests, each moving through the app a different way, plus one that fails on its first
 // attempt so retries are recorded too. Three more, with site isolation on, are in
 // site-isolation.spec.ts, and four on pages outside the test's own context are in
 // shared-page.spec.ts. The assertions only check the UI; the real check is
@@ -100,6 +100,21 @@ test('cross-site iframe (shares the page process by default)', async ({ page }) 
 test('dedicated web worker: checkout tax', async ({ page }) => {
   await page.goto('/checkout.html');
   await expect(page.locator('#tax')).toHaveText('$6.86');
+});
+
+test('dedicated web worker, then the page navigates away', async ({ page }) => {
+  await page.goto('/checkout.html');
+  await expect(page.locator('#tax')).toHaveText('$6.86');
+  await page.goto('/');
+  await expect(page.locator('#welcome')).toBeVisible();
+});
+
+// A worker the page terminates takes its coverage with it. niddy can't record it, so it must flag
+// the test incomplete rather than quietly leave the worker's files out.
+test('dedicated web worker terminated by the page', async ({ page }) => {
+  await page.goto('/checkout.html');
+  await expect(page.locator('#tax')).toHaveText('$6.86');
+  await page.click('#stop-tax');
 });
 
 test('service worker answers a request with app code', async ({ page }) => {

@@ -439,32 +439,32 @@ To remove everything the action saved, delete the `niddy-data` branch. The ledge
 
 ## Performance
 
-`npm run budget` measures niddy's cost on three apps and fails if one misses a target. CI runs it weekly, and on pull requests that change how niddy records or selects. `npm run budget -- --readme` rewrites the table below from a run.
+`npm run budget` measures niddy's cost on three apps and fails if one misses a target. CI runs it weekly, and on pull requests that change how niddy records or selects. `npm run budget -- --readme` rewrites the table below from a run (`-- 15 --readme` for 15 runs each way).
 
 <!-- budget -->
-Medians of 5 runs each way, on Apple M4 (10 CPUs, macOS), Chrome 161, Node 22:
+Medians of 15 runs each way, on Apple M4 (10 CPUs, macOS), Chrome 161, Node 22:
 
 | Measure | Storefront | Site | Coverage lab | Target |
 |---|---|---|---|---|
-| Attempts per run | 85 | 16 | 25 |  |
-| Recording overhead, suite wall time | +9.7% (6.21 → 6.82 s) | +0.2% (2.44 → 2.45 s) | +139.8% (3.80 → 9.10 s)* | under 10%, 15% in CI |
-| Added to a test, median | 28 ms | 12 ms | 8 ms |  |
-| Selection time (`niddy select`, start to finish) | 448 ms | 406 ms | 398 ms | under 5.00 s |
-| of which Playwright's test list | 272 ms | 252 ms | 240 ms |  |
-| Map lookup | 22 ms | 23 ms | 22 ms | under 250 ms |
+| Attempts per run | 85 | 16 | 27 |  |
+| Recording overhead, suite wall time | +9.1% (7.40 → 8.07 s) | +1.9% (2.49 → 2.53 s) | +134.4% (3.96 → 9.29 s)* | under 10%, 15% in CI |
+| Added to a test, median | 34 ms | 16 ms | 12 ms |  |
+| Selection time (`niddy select`, start to finish) | 433 ms | 396 ms | 397 ms | under 5.00 s |
+| of which Playwright's test list | 273 ms | 246 ms | 238 ms |  |
+| Map lookup | 22 ms | 22 ms | 22 ms | under 250 ms |
 | Reading a 1,000-audit ledger | 13 ms | 5 ms | 6 ms |  |
-| Report time (Markdown and HTML) | 6 ms | 3 ms | 3 ms | under 100 ms |
-| Map size per commit, gzipped | 6.2 KB | 1.7 KB | 2.1 KB | under 256 KB |
+| Report time (Markdown and HTML) | 6 ms | 3 ms | 4 ms | under 100 ms |
+| Map size per commit, gzipped | 6.1 KB | 1.7 KB | 2.2 KB | under 256 KB |
 | Maps on `niddy-data` at `keep-maps` 200 | 1.2 MB | 0.3 MB | 0.4 MB |  |
-| One ledger line | 5.7 KB | 1.6 KB | 2.1 KB |  |
-| `niddy record` | 92 ms | 101 ms | 89 ms |  |
+| One ledger line | 5.7 KB | 1.6 KB | 2.3 KB |  |
+| `niddy record` | 115 ms | 95 ms | 87 ms |  |
 
 <sub>*The coverage lab is the recorder's worst cases on purpose, so it isn't held to the target. One test waits out a 5 s timeout for a service worker the browser stopped.</sub>
 <!-- /budget -->
 
-- For each app, the budget alternates 5 suite runs with recording off and 5 with it on, after a warm-up. It then records a map, audits a run with one changed file against a ledger of 1,000 audits (about a year of a busy repository), and times `select --timings` writing both reports.
+- For each app, the budget alternates suite runs with recording off and on, 5 each by default and 15 for this table, after a warm-up. It then records a map, audits a run with one changed file against a ledger of 1,000 audits (about a year of a busy repository), and times `select --timings` writing both reports.
 - The storefront's overhead is close to the line, and five runs can land a point or two either way, so use more (`npm run budget -- 15`) before trusting a small change.
-- CI's runners are slower and noisier than a laptop, so CI measures 10 runs each way and holds overhead to 15%. On GitHub's 4-CPU runners the storefront measured +11.3% (14.79 → 16.45 s), and every run with recording on was slower than every run with it off. The table for each run is in its summary.
+- CI's runners are slower and noisier than a laptop, so CI measures 10 runs each way and holds overhead to 15%. On GitHub's 4-CPU runners the storefront measured +13.6% (18.26 → 20.73 s), and every run with recording on was slower than every run with it off. The table for each run is in its summary.
 - Selection time is almost all Playwright listing the suite, which niddy needs to see how tests depend on each other. The rest is under 200 ms.
 
 ## Known limits
@@ -474,6 +474,7 @@ Medians of 5 runs each way, on Apple M4 (10 CPUs, macOS), Chrome 161, Node 22:
 - Playwright 1.61 or later. On 1.56 event recording never hears from the page, and through 1.60 `flake repro --latency` leaves most requests without the latency; CI runs the suites at 1.61 on Node 22 to keep that floor true. `niddy doctor` names an older Playwright, and `select --run` and `flake repro` refuse to run on one, though a whole-suite run still works.
 - Chromium only: coverage comes from the Chrome DevTools Protocol. niddy turns off Chrome's RenderDocument feature during tests, because it discards a page's coverage on navigation.
 - Browser code only. Next.js server components never reach the browser, so they're never in a record.
+- A web worker the page terminates can't be read at the end, so a test that does that is marked incomplete and always runs, unless the worker held no project code. The code in a worker made from a blob, such as Vite's `?worker&inline`, isn't recorded, and neither are shared workers; neither marks the test incomplete yet.
 - Coverage is per function: if a minifier inlines a small module into a function that ran, the module counts as run.
 - Recording adds about 9% to the storefront suite and about 20 ms per test, so a suite of very short tests pays more in proportion.
 - Pages made outside the test's own context, such as one a serial group shares from `beforeAll`, are recorded, but whatever runs in them between tests goes to the next test's record. Selection runs such groups whole anyway.
@@ -521,7 +522,7 @@ npm run demo                       # build the site, run its suite with niddy, p
 | [`packages/niddy`](packages/niddy) | The package: the Playwright fixture (`niddy/playwright`), the config helper (`niddy/config`) and the `niddy` CLI. TypeScript that Node runs directly, built to `dist/` for publishing and for the apps. |
 | [`apps/site`](apps/site) | niddy's website and its first real test suite, run selectively in CI and through the action in shadow mode. Its landing page shows the storefront's real map and selections. |
 | [`apps/shop`](apps/shop) | A Next.js storefront (22 routes, 85 tests) with 44 injected faults that selection must catch, and six planted flakes Explain must explain. |
-| [`apps/coverage-lab`](apps/coverage-lab) | 24 tests with hand-checked answers: navigations, service workers, cross-site iframes, shared pages and retries. Proves the recorder is complete, or says when it isn't. |
+| [`apps/coverage-lab`](apps/coverage-lab) | 26 tests with hand-checked answers: navigations, web and service workers, cross-site iframes, shared pages and retries. Proves the recorder is complete, or says when it isn't. |
 | [`scripts/budget.mjs`](scripts/budget.mjs) | The [performance budget](#performance). |
 
 | Check | Command |
